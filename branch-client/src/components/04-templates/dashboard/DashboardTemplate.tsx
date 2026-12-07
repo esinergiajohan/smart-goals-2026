@@ -19,6 +19,9 @@ export function DashboardTemplate({ title, search, legend, summary, children }: 
           <a className="dashboard__link dashboard__link--primary" href="/informe">
             Informe
           </a>
+          <a className="dashboard__link" href="/agentes">
+            Agentes
+          </a>
           <a className="dashboard__link" href="/documentacion">
             Documentación
           </a>

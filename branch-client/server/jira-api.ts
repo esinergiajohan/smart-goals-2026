@@ -5,6 +5,7 @@ export interface JiraEnv {
   JIRA_BASE_URL?: string
   JIRA_EMAIL?: string
   JIRA_API_TOKEN?: string
+  TEMPO_API_TOKEN?: string
 }
 
 interface JiraIssue {
@@ -29,12 +30,14 @@ const MAX_RESULTS = 10
 const ACTIVE_MAX_RESULTS = 100
 const ACTIVE_JQL =
   'assignee = currentUser() AND status in ("Abierto", "Abierta", "Reabierto", "Reabierta", "En curso", "Bloqueado", "Blocked") ORDER BY updated DESC'
+const NEW_WORK_JQL =
+  'assignee = currentUser() AND status in ("Abierto", "Abierta", "Reabierto", "Reabierta") ORDER BY created ASC'
 const COMMENT_CONCURRENCY = 8
 const COMMENT_EXCERPT_LENGTH = 200
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/i
 const LUCENE_RESERVED = /[+\-&|!(){}[\]^"~*?:\\/]/g
 
-interface JiraContext {
+export interface JiraContext {
   baseUrl: string
   headers: Record<string, string>
 }
@@ -53,7 +56,7 @@ interface JiraComment {
   body?: AdfNode | string
 }
 
-class JiraHttpError extends Error {
+export class JiraHttpError extends Error {
   status: number
 
   constructor(status: number) {
@@ -126,7 +129,7 @@ const fetchPendingComment = async (context: JiraContext, key: string, myAccountI
 
 const MISSING_ENV = 'Faltan JIRA_BASE_URL, JIRA_EMAIL o JIRA_API_TOKEN en el .env de la raíz del proyecto.'
 
-const createJiraContext = (env: JiraEnv): JiraContext | null => {
+export const createJiraContext = (env: JiraEnv): JiraContext | null => {
   const baseUrl = env.JIRA_BASE_URL?.replace(/\/+$/, '')
   if (!baseUrl || !env.JIRA_EMAIL || !env.JIRA_API_TOKEN) return null
 
@@ -376,3 +379,117 @@ export const createJiraRoutes = (env: JiraEnv): Record<string, (req: IncomingMes
   [STATUSES_ROUTE]: createStatusesHandler(env),
   [COMMENT_ROUTE]: createCommentHandler(env),
 })
+
+export const fetchNewAssignedIssues = async (env: JiraEnv) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+
+  const response = await fetch(`${context.baseUrl}/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: { ...context.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jql: NEW_WORK_JQL, fields: ['summary', 'status', 'project'], maxResults: ACTIVE_MAX_RESULTS }),
+  })
+  if (!response.ok) throw new JiraHttpError(response.status)
+
+  const page = (await response.json()) as { issues: JiraIssue[] }
+  return page.issues.map(({ key, fields }) => ({ key, summary: fields.summary, status: fields.status?.name ?? '' }))
+}
+
+export const fetchIssueStatus = async (env: JiraEnv, key: string) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+
+  const issue = await jiraGet<{ fields: { status?: { name: string } } }>(context, `/rest/api/3/issue/${key}?fields=status`)
+  return issue.fields.status?.name ?? ''
+}
+
+export const transitionIssue = async (env: JiraEnv, key: string, transitionName: RegExp) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+
+  const { transitions } = await jiraGet<{ transitions: Array<{ id: string; name: string }> }>(context, `/rest/api/3/issue/${key}/transitions`)
+  const target = transitions.find((transition) => transitionName.test(transition.name))
+  if (!target) return null
+
+  const response = await fetch(`${context.baseUrl}/rest/api/3/issue/${key}/transitions`, {
+    method: 'POST',
+    headers: { ...context.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transition: { id: target.id } }),
+  })
+  if (!response.ok) throw new JiraHttpError(response.status)
+  return target.name
+}
+
+export interface RecentComment {
+  id: string
+  mine: boolean
+  created: string
+  text: string
+  internal: boolean
+}
+
+export const fetchMyAccountId = async (env: JiraEnv) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+  return (await jiraGet<{ accountId: string }>(context, '/rest/api/3/myself')).accountId
+}
+
+export const fetchOpenAssignedIssues = async (env: JiraEnv) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+
+  const response = await fetch(`${context.baseUrl}/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: { ...context.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jql: 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC',
+      fields: ['summary', 'status', 'project', 'updated', 'customfield_10484'],
+      maxResults: 100,
+    }),
+  })
+  if (!response.ok) throw new JiraHttpError(response.status)
+  const page = (await response.json()) as { issues: Array<{ key: string; fields: JiraIssue['fields'] & { customfield_10484?: { value?: string } | null } }> }
+  return page.issues.map(({ key, fields }) => ({
+    key,
+    summary: fields.summary,
+    status: fields.status?.name ?? '',
+    projectKey: fields.project?.key ?? key.split('-')[0],
+    updated: fields.updated,
+    application: fields.customfield_10484?.value ?? null,
+  }))
+}
+
+export const fetchIssueApplication = async (env: JiraEnv, key: string) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+  const issue = await jiraGet<{ fields: { customfield_10484?: { value?: string } | null } }>(context, `/rest/api/3/issue/${key}?fields=customfield_10484`)
+  return issue.fields.customfield_10484?.value ?? null
+}
+
+export const fetchRecentComments = async (env: JiraEnv, key: string, myAccountId: string, limit = 6): Promise<RecentComment[]> => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+
+  const { comments } = await jiraGet<{
+    comments: Array<{ id: string; created: string; body?: AdfNode | string; author?: { accountId?: string }; jsdPublic?: boolean }>
+  }>(context, `/rest/api/3/issue/${key}/comment?orderBy=-created&maxResults=${limit}`)
+  return comments.map((comment) => ({
+    id: comment.id,
+    mine: comment.author?.accountId === myAccountId,
+    created: comment.created,
+    internal: comment.jsdPublic === false,
+    text: adfToText(comment.body, '\n').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 900),
+  }))
+}
+
+export const fetchSlaSummary = async (env: JiraEnv, key: string) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+
+  const { values } = await jiraGet<{
+    values: Array<{ name: string; ongoingCycle?: { breached?: boolean; remainingTime?: { friendly?: string } } }>
+  }>(context, `/rest/servicedeskapi/request/${key}/sla`)
+  const resolution = values.find((sla) => /resoluci/i.test(sla.name) && sla.ongoingCycle)
+  if (!resolution?.ongoingCycle) return null
+  return { breached: Boolean(resolution.ongoingCycle.breached), remaining: resolution.ongoingCycle.remainingTime?.friendly ?? '' }
+}

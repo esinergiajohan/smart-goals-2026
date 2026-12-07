@@ -1,0 +1,11 @@
+@use '../../00-base' as *;
+
+.agent-office {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid $color-border-strong;
+  border-radius: $radius-md;
+  background: $color-bg;
+  cursor: pointer;
+}

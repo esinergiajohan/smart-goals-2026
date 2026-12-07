@@ -3,7 +3,11 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createAgentRunner } from './agent-runner.ts'
+import { AGENTS_ROUTE, createAgentsHandler } from './agents-api.ts'
 import { CARDS_ROUTE, createCardsHandler } from './cards-api.ts'
+import { createToderoRunner } from './todero-runner.ts'
+import { createIngestRunner } from './ingest-runner.ts'
 import { openDatabase } from './db/client.ts'
 import { HttpError, sendJson } from './http.ts'
 import { createJiraRoutes } from './jira-api.ts'
@@ -34,6 +38,49 @@ const port = Number(process.env.BRANCH_SERVER_PORT ?? 8787)
 const db = openDatabase(process.env.BRANCH_DB_PATH ?? `${ROOT_DIR}data/branch-manager.db`)
 const jiraRoutes = createJiraRoutes(process.env)
 const cardsHandler = createCardsHandler(db)
+const agentRunner = createAgentRunner(db, {
+  claudeBin: process.env.CLAUDE_BIN ?? 'claude',
+  claudeConfigDir: process.env.BRANCH_CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR,
+  model: process.env.AGENT_MODEL ?? 'opus',
+  effort: process.env.AGENT_EFFORT ?? 'medium',
+  runsDir: process.env.BRANCH_AGENT_RUNS_DIR ?? join(homedir(), '.branch-manager', 'agent-runs'),
+  watchdogMinutes: Number(process.env.AGENT_WATCHDOG_MIN ?? 120),
+  jiraEnv: process.env,
+})
+agentRunner.start()
+const ingestRunner = createIngestRunner(db, {
+  slackUserId: process.env.INGEST_SLACK_USER_ID ?? 'U07LMKD8620',
+  channels: [
+    { id: 'C0BQDSXKCP6', name: 'alertas-preventivo', scope: 'all' },
+    { id: 'C02AN53RSAY', name: 'equipo-soporte', scope: 'mentions' },
+  ],
+  directMessages: [
+    { id: 'D0B37BBHKR6', name: 'Andres (Lead Dev)' },
+    { id: 'D0A8SS30LD9', name: 'Dayanna Calderón (PM)' },
+    { id: 'D08VAJTN4AY', name: 'Wilmer Soto (Developer Drupal)' },
+  ],
+  deploymentChannelsQuery: 'todos los canales cuyo nombre empieza por despliegue-',
+  intervalMinutes: Number(process.env.INGEST_INTERVAL_MIN ?? 10),
+  workingHours: { from: 7, to: 19, days: [1, 2, 3, 4, 5], timeZone: 'America/Bogota' },
+  lookbackMinutes: 120,
+  model: process.env.INGEST_MODEL ?? 'claude-haiku-5-5',
+  effort: process.env.INGEST_EFFORT ?? 'low',
+  claudeBin: process.env.CLAUDE_BIN ?? 'claude',
+  claudeConfigDir: process.env.BRANCH_CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR,
+  jiraEnv: process.env,
+}, () => agentRunner.tick())
+ingestRunner.start()
+const toderoRunner = createToderoRunner(db, {
+  claudeBin: process.env.CLAUDE_BIN ?? 'claude',
+  claudeConfigDir: process.env.BRANCH_CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR,
+  model: process.env.TODERO_MODEL ?? 'claude-haiku-5-5',
+  effort: process.env.TODERO_EFFORT ?? 'low',
+  intervalMinutes: Number(process.env.TODERO_INTERVAL_MIN ?? 60),
+  workingHours: { from: 7, to: 19, days: [1, 2, 3, 4, 5], timeZone: 'America/Bogota' },
+  jiraEnv: process.env,
+})
+toderoRunner.start()
+const agentsHandler = createAgentsHandler(db, ingestRunner, agentRunner, toderoRunner, process.env)
 const repositoriesHandler = createRepositoriesHandler(db)
 const reviewConfig = {
   kitHome: process.env.PR_REVIEW_KIT_HOME ?? DEFAULT_KIT_HOME,
@@ -71,6 +118,7 @@ const server = createServer(async (req, res) => {
     const jiraHandler = jiraRoutes[pathname]
     if (jiraHandler && req.method === 'GET') return await jiraHandler(req, res)
     if (pathname === CARDS_ROUTE || pathname.startsWith(`${CARDS_ROUTE}/`)) return await cardsHandler(req, res, pathname)
+    if (pathname === AGENTS_ROUTE || pathname.startsWith(`${AGENTS_ROUTE}/`)) return await agentsHandler(req, res, pathname)
     if (pathname === REPOSITORIES_ROUTE) return await repositoriesHandler(req, res)
     if (pathname === REVIEWS_ROUTE) return await reviewsHandler(req, res)
     if (pathname === PULL_REQUESTS_ROUTE) return await pullRequestsHandlers.pullRequests(req, res)
@@ -92,3 +140,13 @@ const server = createServer(async (req, res) => {
 server.listen(port, HOST, () => {
   console.log(`Branch Manager API en http://${HOST}:${port}`)
 })
+
+let closing = false
+const shutdown = () => {
+  if (closing) return
+  closing = true
+  server.close()
+  void agentRunner.shutdown().finally(() => process.exit(0))
+}
+process.once('SIGTERM', shutdown)
+process.once('SIGINT', shutdown)

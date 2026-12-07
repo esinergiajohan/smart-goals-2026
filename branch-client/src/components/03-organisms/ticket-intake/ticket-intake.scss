@@ -1,0 +1,153 @@
+@use '../../00-base' as *;
+
+.ticket-intake {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+
+  h3 {
+    font-size: $font-size-md;
+  }
+
+  &__hint {
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+  }
+
+  &__warn {
+    color: $color-amber-300;
+    font-size: $font-size-sm;
+  }
+
+  &__list,
+  &__done,
+  &__editor ul {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__done {
+    font-size: $font-size-sm;
+    gap: $space-1;
+
+    a {
+      color: $color-accent;
+    }
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+    padding: $space-4;
+    border: 1px solid $color-border;
+    border-left: 3px solid $color-amber-400;
+    border-radius: $radius-md;
+    background: $color-surface;
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: $space-3;
+      font-size: $font-size-sm;
+
+      a {
+        color: $color-accent;
+        font-weight: $font-weight-semibold;
+      }
+    }
+  }
+
+  &__source {
+    padding: 0 $space-2;
+    border-radius: $radius-pill;
+    background: $color-surface-raised;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+
+  select,
+  textarea {
+    padding: $space-2;
+    border: 1px solid $color-border-strong;
+    border-radius: $radius-sm;
+    background: $color-bg;
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-sm;
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+
+  &__config {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: $space-1 $space-4;
+    margin: 0;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-bg;
+    font-size: $font-size-sm;
+
+    dt {
+      color: $color-text-subtle;
+    }
+
+    dd {
+      margin: 0;
+    }
+  }
+
+  &__report {
+    margin: 0;
+    padding: $space-3;
+    border-radius: $radius-sm;
+    background: $color-bg;
+    font: inherit;
+    font-family: $font-family-mono;
+    font-size: $font-size-xs;
+    white-space: pre-wrap;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+  }
+
+  &__editor {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+    padding-top: $space-4;
+    border-top: 1px solid $color-border;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 11rem repeat(3, minmax(0, 1fr)) 5rem auto;
+    gap: $space-2;
+    align-items: center;
+    font-size: $font-size-sm;
+
+    @media (max-width: 70rem) {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+}

@@ -1,0 +1,1 @@
+ALTER TABLE `ticket_watch` ADD `application` text;

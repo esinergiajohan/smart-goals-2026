@@ -57,6 +57,83 @@
       "when": 1792733639051,
       "tag": "0007_ticket_closure",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796230080657,
+      "tag": "0008_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796231249200,
+      "tag": "0009_ingest_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796231911690,
+      "tag": "0010_agent_runner",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796233677100,
+      "tag": "0011_ticket_intake",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796237695180,
+      "tag": "0012_ticket_watch",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796238639222,
+      "tag": "0013_ticket_watch_prefs",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796239254517,
+      "tag": "0014_watch_application",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796303235892,
+      "tag": "0015_agent_leftovers",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796652678782,
+      "tag": "0016_ticket_estimates",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796653298179,
+      "tag": "0017_estimate_comparison",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796655074985,
+      "tag": "0018_estimate_progress",
+      "breakpoints": true
     }
   ]
 }

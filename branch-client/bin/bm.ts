@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import type { JiraTicket, TicketBranches, TrackedTicket } from '../src/types/jira.ts'
+import { readFileSync } from 'node:fs'
+import type { AgentsOverview, EstimateComparison, TicketEstimate } from '../src/types/agents.ts'
 import type { Plan } from '../src/types/plan.ts'
 import type { Delivery, DeliveryMetrics } from '../src/types/pullRequest.ts'
 import type { ReleaseGraph, ReleaseGroup } from '../src/types/release.ts'
@@ -37,6 +39,16 @@ Uso: bm <comando> [opciones] [--json]
   plans KEY                                Planes generados para la card (el último completo)
   plan-publish KEY                         Publica el último plan como nota interna en Jira (pide permiso al usuario)
   prs KEY [--sync]                         PR de la card y si cada entrega salió al primer intento
+  estimate KEY --file F.json               Estimator: registra la estimación del ticket (hours, low, high,
+                                           includesBackend, breakdown, blockers, assumptions, commentUrl)
+  estimates [KEY] [--sync]                 Estimaciones frente a las horas reales de Tempo (--sync las relee)
+  compare KEY [--wait]                     Compara la ejecución (Tempo, por bloque) con la estimación
+  blocks KEY                               Bloques de la estimación con número, estado y horas
+  block KEY N|NOMBRE --status pending|in_progress|done
+                                           Marca un bloque (in_progress = «ahora»)
+  state KEY active|paused|blocked [--note "motivo"]
+                                           Pausa, bloquea o reactiva el ticket (el motivo es obligatorio al pausar o bloquear)
+  lessons                                  Aprendizajes de las comparaciones (cerradas primero) para estimar mejor
   metrics [--sync] [--detail] [--from AAAA-MM-DD --to AAAA-MM-DD]
                                            PR aprobados sin retrabajo (por defecto línea base y meta)
 
@@ -68,6 +80,10 @@ const { values: options, positionals } = parseArgs({
     merged: { type: 'string' },
     deployed: { type: 'string' },
     comment: { type: 'string' },
+    file: { type: 'string' },
+    status: { type: 'string' },
+    note: { type: 'string' },
+    source: { type: 'string' },
   },
 })
 
@@ -394,6 +410,116 @@ const commands: Record<string, (args: string[]) => Promise<number | void>> = {
     const params = new URLSearchParams({ repositoryId: String(repositoryId), branch })
     const { graph } = await request<{ graph: ReleaseGraph }>(`/releases/graph?${params}`)
     print(describeRelease(graph), graph)
+  },
+
+  async estimate([rawKey]) {
+    const key = requireKey(rawKey)
+    if (!options.file) throw new CliError('Uso: bm estimate KEY --file estimacion.json')
+    let body: Record<string, unknown>
+    try {
+      body = JSON.parse(readFileSync(options.file, 'utf8')) as Record<string, unknown>
+    } catch {
+      throw new CliError(`No pude leer el JSON de ${options.file}.`)
+    }
+    const estimate = await request<TicketEstimate>('/agents/estimates', {
+      method: 'POST',
+      body: { ...body, ticketKey: key, source: options.source ?? body.source ?? 'cli' },
+    })
+    print(`${estimate.ticketKey}: ${estimate.hours} h (${estimate.low}–${estimate.high} h) registrada en Estimator.`, estimate)
+  },
+
+  async estimates([rawKey]) {
+    const key = rawKey?.toUpperCase()
+    let estimates: TicketEstimate[]
+    if (options.sync) {
+      const overview = await request<AgentsOverview>(`/agents/estimates${key ? `/${key}` : ''}/sync`, { method: 'POST', body: {} })
+      if (overview.estimator.lastError) console.error(`Tempo: ${overview.estimator.lastError}`)
+      estimates = overview.estimates
+    } else estimates = await request<TicketEstimate[]>('/agents/estimates')
+    const rows = estimates.filter((item) => !key || item.ticketKey === key)
+    print(
+      rows
+        .map(
+          (item) =>
+            `${item.ticketKey}\testimado ${item.hours} h (${item.low}–${item.high})\treal ${item.actualHours ?? '—'} h\t${item.deviationPct === undefined ? '' : `${item.deviationPct > 0 ? '+' : ''}${item.deviationPct} %`}\t${item.done ? 'cerrado' : (item.status ?? '')}${item.blockers.length ? `\t${item.blockers.length} bloqueante(s)` : ''}`,
+        )
+        .join('\n') || (key ? `${key} no tiene estimación.` : 'No hay estimaciones.'),
+      rows,
+    )
+    return key && !rows.length ? EXIT.error : EXIT.ok
+  },
+
+  async blocks([rawKey]) {
+    const key = requireKey(rawKey)
+    const estimate = (await request<TicketEstimate[]>('/agents/estimates')).find((item) => item.ticketKey === key)
+    if (!estimate) throw new CliError(`${key} no tiene estimación.`)
+    const actual = new Map((estimate.comparison?.blocks ?? []).map((block) => [block.block, block.actual]))
+    print(
+      [
+        `${key} · ${estimate.state}${estimate.stateNote ? ` (${estimate.stateNote})` : ''}`,
+        ...estimate.breakdown.map((block, index) => `${String(index + 1).padStart(2)}. [${(estimate.blockStatus[block.block]?.status ?? 'pending').padEnd(11)}] ${block.block} · ${actual.get(block.block) ?? 0}/${block.hours} h`),
+      ].join('\n'),
+      estimate,
+    )
+  },
+
+  async block([rawKey, ref]) {
+    const key = requireKey(rawKey)
+    if (!ref || !options.status) throw new CliError('Uso: bm block KEY N|NOMBRE --status pending|in_progress|done')
+    await request<AgentsOverview>(`/agents/estimates/${key}/blocks`, { method: 'PATCH', body: { block: ref, status: options.status } })
+    print(`${key}: bloque «${ref}» → ${options.status}.`, { ticketKey: key, block: ref, status: options.status })
+  },
+
+  async state([rawKey, state]) {
+    const key = requireKey(rawKey)
+    if (!state) throw new CliError('Uso: bm state KEY active|paused|blocked [--note "motivo"]')
+    await request<AgentsOverview>(`/agents/estimates/${key}/state`, { method: 'PATCH', body: { state, note: options.note } })
+    print(`${key}: ${state}${options.note ? ` (${options.note})` : ''}.`, { ticketKey: key, state, note: options.note })
+  },
+
+  async lessons() {
+    const compared = (await request<TicketEstimate[]>('/agents/estimates'))
+      .filter((item) => item.comparison && (item.comparison.lessons.length || item.comparison.causes.length))
+      .sort((a, b) => Number(a.comparison?.partial) - Number(b.comparison?.partial) || (b.comparedAt ?? '').localeCompare(a.comparedAt ?? ''))
+    print(
+      compared
+        .map((item) => {
+          const comparison = item.comparison as EstimateComparison
+          const deviation = comparison.totalEstimated ? Math.round(((comparison.totalActual - comparison.totalEstimated) / comparison.totalEstimated) * 100) : 0
+          return [
+            `${item.ticketKey} · ${item.summary} · ${item.includesBackend ? 'con backend' : 'sin backend'} · estimado ${comparison.totalEstimated} h, ejecutado ${comparison.totalActual} h (${deviation > 0 ? '+' : ''}${deviation} %)${comparison.partial ? ' · parcial' : ''}`,
+            ...comparison.blocks.filter((block) => block.actual > block.estimated * 1.25 || block.actual < block.estimated * 0.75).map((block) => `  bloque desviado: ${block.block} ${block.estimated} → ${block.actual} h`),
+            ...comparison.causes.map((cause) => `  causa: ${cause}`),
+            ...comparison.lessons.map((lesson) => `  aprendizaje: ${lesson}`),
+          ].join('\n')
+        })
+        .join('\n\n') || 'Aún no hay comparaciones con aprendizajes.',
+      compared.map((item) => ({ ticketKey: item.ticketKey, includesBackend: item.includesBackend, comparison: item.comparison })),
+    )
+  },
+
+  async compare([rawKey]) {
+    const key = requireKey(rawKey)
+    await request<AgentsOverview>(`/agents/estimates/${key}/compare`, { method: 'POST', body: {} })
+    if (!options.wait) return print(`Comparación de ${key} en curso; mírala en /agentes o con «bm compare ${key} --wait».`, { ticketKey: key })
+    for (;;) {
+      await sleep(POLL_MS)
+      const estimate = (await request<TicketEstimate[]>('/agents/estimates')).find((item) => item.ticketKey === key)
+      if (!estimate || estimate.comparing) continue
+      if (estimate.compareError) throw new CliError(estimate.compareError)
+      const comparison = estimate.comparison
+      if (!comparison) throw new CliError('La comparación no dejó resultado.')
+      print(
+        [
+          `${key}: estimado ${comparison.totalEstimated} h · ejecutado ${comparison.totalActual} h${comparison.partial ? ' (parcial)' : ''}`,
+          comparison.summary,
+          ...comparison.blocks.map((block) => `  ${block.block}: ${block.estimated} → ${block.actual} h${block.note ? ` · ${block.note}` : ''}`),
+          ...comparison.lessons.map((item) => `  aprendizaje: ${item}`),
+        ].join('\n'),
+        comparison,
+      )
+      return
+    }
   },
 
   async reviews([rawKey]) {

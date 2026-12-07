@@ -1,0 +1,147 @@
+@use '../../00-base' as *;
+
+.agent-detail {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-height: 0;
+  padding: $space-4;
+  border: 1px solid $color-border;
+  border-top: 3px solid var(--agent-color, #{$color-border});
+  border-radius: $radius-md;
+  background: $color-surface;
+
+  &--empty {
+    color: $color-text-subtle;
+    font-size: $font-size-sm;
+  }
+
+  &__header h2 {
+    color: var(--agent-color);
+    font-family: $font-family-mono;
+    font-size: $font-size-lg;
+    text-transform: uppercase;
+  }
+
+  &__header p,
+  &__meta {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+
+  &__meta--error {
+    color: $color-danger;
+  }
+
+  &__stats {
+    font-family: $font-family-mono;
+    font-size: $font-size-xs;
+  }
+
+  &__task {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-bg;
+  }
+
+  &__task-title a {
+    color: $color-accent;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+  }
+
+  &__chat {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: $space-2;
+    min-height: 0;
+  }
+
+  &__chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    h3 {
+      font-size: $font-size-sm;
+    }
+  }
+
+  &__messages {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    min-height: 8rem;
+    max-height: 18rem;
+    padding: $space-2;
+    overflow-y: auto;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-bg;
+  }
+
+  &__message {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: $space-2 $space-3;
+    border-radius: $radius-sm;
+    background: $color-surface-raised;
+    font-size: $font-size-sm;
+    white-space: pre-wrap;
+
+    strong {
+      color: var(--agent-color);
+      font-size: $font-size-xs;
+    }
+
+    &--user {
+      align-self: flex-end;
+      background: $color-indigo-bg;
+
+      strong {
+        color: $color-indigo-text;
+      }
+    }
+
+    &--system {
+      color: $color-text-subtle;
+      font-style: italic;
+    }
+
+    &--handoff {
+      border-left: 3px solid $color-amber-400;
+    }
+  }
+
+  &__form {
+    display: flex;
+    gap: $space-2;
+    align-items: flex-end;
+
+    textarea {
+      flex: 1;
+      padding: $space-2;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-bg;
+      color: $color-text;
+      font: inherit;
+      font-size: $font-size-sm;
+      resize: vertical;
+
+      &:focus-visible {
+        @include focus-ring;
+      }
+    }
+  }
+}

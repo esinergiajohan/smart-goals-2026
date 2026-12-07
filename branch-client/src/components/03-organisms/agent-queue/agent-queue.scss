@@ -1,0 +1,106 @@
+@use '../../00-base' as *;
+
+.agent-queue {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  gap: $space-6;
+
+  @media (max-width: 60rem) {
+    grid-template-columns: 1fr;
+  }
+
+  &__column {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+
+    h3 {
+      font-size: $font-size-md;
+    }
+  }
+
+  &__list,
+  &__holds {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-surface;
+  }
+
+  &__title {
+    font-size: $font-size-sm;
+  }
+
+  &__position {
+    margin-right: $space-2;
+    color: $color-amber-400;
+    font-family: $font-family-mono;
+  }
+
+  &__meta,
+  &__empty {
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+  }
+
+  &__priority {
+    margin-left: $space-2;
+    padding: 0 $space-2;
+    border-radius: $radius-pill;
+    font-weight: $font-weight-semibold;
+
+    &--1 {
+      background: $color-amber-900;
+      color: $color-amber-300;
+    }
+
+    &--2 {
+      background: $color-danger-border;
+      color: $color-danger;
+    }
+  }
+
+  &__portal {
+    padding: 0 $space-1;
+    border: 1px solid $color-amber-500;
+    border-radius: $radius-sm;
+    background: $color-bg;
+    color: $color-amber-300;
+    font: inherit;
+  }
+
+  &__actions {
+    display: flex;
+    flex: none;
+    gap: $space-1;
+  }
+
+  &__form {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+
+    select {
+      padding: $space-2;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-surface-raised;
+      color: $color-text;
+      font: inherit;
+      font-size: $font-size-sm;
+    }
+  }
+}

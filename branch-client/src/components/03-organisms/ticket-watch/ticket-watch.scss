@@ -1,0 +1,229 @@
+@use '../../00-base' as *;
+
+.ticket-watch {
+  display: flex;
+  flex-direction: column;
+  gap: $space-5;
+
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-3;
+  }
+
+  &__status,
+  &__hint {
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+  }
+
+  &__error {
+    flex-basis: 100%;
+    color: $color-danger;
+    font-size: $font-size-xs;
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+
+    h3 {
+      font-size: $font-size-md;
+
+      span {
+        color: $color-text-subtle;
+        font-weight: $font-weight-regular;
+      }
+    }
+
+    ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      gap: $space-3;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    &:first-of-type h3 {
+      color: $color-amber-300;
+    }
+
+    &--order h3 {
+      color: $color-emerald-300;
+    }
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    background: $color-surface;
+    font-size: $font-size-sm;
+
+    &--breached {
+      border-color: $color-danger-border;
+      background: $color-danger-bg;
+    }
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+
+    a {
+      color: $color-accent;
+      font-weight: $font-weight-semibold;
+    }
+  }
+
+  &__project {
+    padding: 0 $space-3;
+    border-radius: $radius-pill;
+    background: #be185d;
+    color: #fff;
+    font-size: $font-size-xs;
+    font-weight: $font-weight-bold;
+  }
+
+  &__chip {
+    margin-left: auto;
+    color: $color-amber-400;
+    font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
+    text-transform: uppercase;
+  }
+
+  &__sla {
+    flex-basis: 100%;
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+
+    &--breached {
+      color: $color-danger;
+      font-weight: $font-weight-semibold;
+    }
+  }
+
+  &__summary {
+    color: $color-text;
+  }
+
+  &__reason {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+
+  &__blockers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-1 $space-2;
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+
+    code {
+      padding: 0 $space-2;
+      border-radius: $radius-sm;
+      background: $color-surface-raised;
+      color: $color-text-muted;
+    }
+  }
+
+  &__order {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: $color-emerald-400;
+    color: $color-emerald-950;
+    font-family: $font-family-mono;
+    font-size: $font-size-xs;
+    font-weight: $font-weight-bold;
+  }
+
+  &__tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: $space-2;
+    margin-top: auto;
+  }
+
+  &__handoff {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+
+    select {
+      padding: $space-1 $space-2;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-bg;
+      color: $color-text;
+      font: inherit;
+      font-size: $font-size-xs;
+    }
+  }
+
+  &__task {
+    padding: $space-1 $space-3;
+    border-radius: $radius-pill;
+    background: $color-emerald-950;
+    color: $color-emerald-300;
+    font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
+  }
+
+  &__rank {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2;
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+
+    input {
+      width: 3.5rem;
+      padding: $space-1 $space-2;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-bg;
+      color: $color-text;
+      font: inherit;
+      font-family: $font-family-mono;
+      text-align: center;
+
+      &:focus-visible {
+        @include focus-ring;
+      }
+    }
+  }
+
+  &__dismissed {
+    color: $color-text-subtle;
+    font-size: $font-size-sm;
+
+    summary {
+      cursor: pointer;
+    }
+
+    ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      gap: $space-3;
+      margin: $space-3 0 0;
+      padding: 0;
+      list-style: none;
+      opacity: 0.7;
+    }
+  }
+}

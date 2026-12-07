@@ -1,0 +1,95 @@
+@use '../../00-base' as *;
+
+.message-templates {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+
+  &__tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+  }
+
+  &__tab {
+    padding: $space-2 $space-3;
+    border: 1px solid $color-border-strong;
+    border-radius: $radius-sm;
+    background: $color-surface;
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+    cursor: pointer;
+
+    &[aria-selected='true'] {
+      border-color: $color-emerald-400;
+      color: $color-emerald-300;
+    }
+
+    &:focus-visible {
+      @include focus-ring;
+    }
+  }
+
+  &__body {
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr);
+    gap: $space-6;
+
+    @media (max-width: 60rem) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  &__fields,
+  &__preview {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+  }
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    text-transform: capitalize;
+  }
+
+  &__hint {
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+  }
+
+  &__preview {
+    pre {
+      margin: 0;
+      padding: $space-4;
+      border: 1px solid $color-border;
+      border-radius: $radius-sm;
+      background: $color-surface;
+      font: inherit;
+      font-size: $font-size-sm;
+      white-space: pre-wrap;
+    }
+
+    textarea {
+      padding: $space-3;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-bg;
+      color: $color-text;
+      font: inherit;
+      font-size: $font-size-sm;
+
+      &:focus-visible {
+        @include focus-ring;
+      }
+    }
+  }
+
+  &__actions {
+    display: flex;
+    gap: $space-2;
+  }
+}

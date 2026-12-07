@@ -55,5 +55,5 @@ export const runProcess = (
 
 export const git = async (repoPath: string, args: string[]) => {
   const result = await runProcess('git', ['-C', repoPath, ...args], { cwd: repoPath, timeoutMs: 30_000 })
-  return { ok: result.code === 0, output: result.stdout.trim() }
+  return { ok: result.code === 0, output: result.stdout.trim(), stderr: result.stderr.trim() }
 }

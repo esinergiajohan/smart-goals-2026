@@ -1,0 +1,107 @@
+@use '../../00-base' as *;
+
+.release-board {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+
+  &__columns {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $space-4;
+
+    @media (max-width: 60rem) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  &__column {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+
+    h3 {
+      font-size: $font-size-md;
+
+      span {
+        color: $color-text-subtle;
+        font-weight: $font-weight-regular;
+      }
+    }
+
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: $space-2;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    &:first-child h3 {
+      color: $color-branch-stg;
+    }
+
+    &:nth-child(2) h3 {
+      color: $color-emerald-400;
+    }
+
+    &:last-child h3 {
+      color: $color-danger;
+    }
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-surface;
+    font-size: $font-size-sm;
+  }
+
+  &__note {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    white-space: pre-wrap;
+  }
+
+  &__meta,
+  &__empty {
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+  }
+
+  &__form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-2;
+
+    input:first-child {
+      width: 12rem;
+    }
+
+    input:nth-child(2) {
+      flex: 1;
+      min-width: 14rem;
+    }
+
+    select {
+      padding: $space-2;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-surface-raised;
+      color: $color-text;
+      font: inherit;
+      font-size: $font-size-sm;
+    }
+  }
+}
