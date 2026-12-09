@@ -43,11 +43,13 @@ Uso: bm <comando> [opciones] [--json]
                                            includesBackend, breakdown, blockers, assumptions, commentUrl)
   estimates [KEY] [--sync]                 Estimaciones frente a las horas reales de Tempo (--sync las relee)
   compare KEY [--wait]                     Compara la ejecución (Tempo, por bloque) con la estimación
-  blocks KEY                               Bloques de la estimación con número, estado y horas
+  blocks KEY                               Bloques de la estimación con número, estado, horas de Tempo y de reloj
   block KEY N|NOMBRE --status pending|in_progress|done
                                            Marca un bloque (in_progress = «ahora»)
-  state KEY active|paused|blocked [--note "motivo"]
-                                           Pausa, bloquea o reactiva el ticket (el motivo es obligatorio al pausar o bloquear)
+  state KEY active|paused|blocked [--note "motivo"] [--reason persona|accesos|ticket|otro] [--to CLAVE]
+                                           Pausa, bloquea o reactiva el ticket (el motivo es obligatorio al pausar o bloquear;
+                                           --reason ticket con --to CLAVE si cambiaste de ticket)
+  history KEY                              Historial de estados: tiempo activo, en pausa y bloqueado, con motivo
   lessons                                  Aprendizajes de las comparaciones (cerradas primero) para estimar mejor
   metrics [--sync] [--detail] [--from AAAA-MM-DD --to AAAA-MM-DD]
                                            PR aprobados sin retrabajo (por defecto línea base y meta)
@@ -83,6 +85,7 @@ const { values: options, positionals } = parseArgs({
     file: { type: 'string' },
     status: { type: 'string' },
     note: { type: 'string' },
+    reason: { type: 'string' },
     source: { type: 'string' },
   },
 })
@@ -112,6 +115,13 @@ const print = (human: string, data: unknown) => {
 const requireKey = (value: string | undefined) => {
   if (!value) throw new CliError('Falta la clave del ticket (por ejemplo PSE-3117).')
   return value.toUpperCase()
+}
+
+const hoursOf = (seconds: number) => Math.round((seconds / 3600) * 100) / 100
+
+const clockOf = (estimate: TicketEstimate) => {
+  const values = Object.values(estimate.blockClock)
+  return values.length ? hoursOf(values.reduce((sum, value) => sum + value, 0)) : '—'
 }
 
 const parseBoolean = (value: string, field: string) => {
@@ -441,7 +451,7 @@ const commands: Record<string, (args: string[]) => Promise<number | void>> = {
       rows
         .map(
           (item) =>
-            `${item.ticketKey}\testimado ${item.hours} h (${item.low}–${item.high})\treal ${item.actualHours ?? '—'} h\t${item.deviationPct === undefined ? '' : `${item.deviationPct > 0 ? '+' : ''}${item.deviationPct} %`}\t${item.done ? 'cerrado' : (item.status ?? '')}${item.blockers.length ? `\t${item.blockers.length} bloqueante(s)` : ''}`,
+            `${item.ticketKey}\testimado ${item.hours} h (${item.low}–${item.high})\treal ${item.actualHours ?? '—'} h\treloj ${clockOf(item)} h\tbloqueado ${hoursOf(item.timeline.blockedSeconds)} h\t${item.deviationPct === undefined ? '' : `${item.deviationPct > 0 ? '+' : ''}${item.deviationPct} %`}\t${item.done ? 'cerrado' : (item.status ?? '')}${item.blockers.length ? `\t${item.blockers.length} bloqueante(s)` : ''}`,
         )
         .join('\n') || (key ? `${key} no tiene estimación.` : 'No hay estimaciones.'),
       rows,
@@ -456,8 +466,11 @@ const commands: Record<string, (args: string[]) => Promise<number | void>> = {
     const actual = new Map((estimate.comparison?.blocks ?? []).map((block) => [block.block, block.actual]))
     print(
       [
-        `${key} · ${estimate.state}${estimate.stateNote ? ` (${estimate.stateNote})` : ''}`,
-        ...estimate.breakdown.map((block, index) => `${String(index + 1).padStart(2)}. [${(estimate.blockStatus[block.block]?.status ?? 'pending').padEnd(11)}] ${block.block} · ${actual.get(block.block) ?? 0}/${block.hours} h`),
+        `${key} · ${estimate.state}${estimate.stateNote ? ` (${estimate.stateNote}${estimate.stateReason ? ` · ${estimate.stateReason}` : ''})` : ''} · en pausa ${hoursOf(estimate.timeline.pausedSeconds)} h · bloqueado ${hoursOf(estimate.timeline.blockedSeconds)} h`,
+        ...estimate.breakdown.map(
+          (block, index) =>
+            `${String(index + 1).padStart(2)}. [${(estimate.blockStatus[block.block]?.status ?? 'pending').padEnd(11)}] ${block.block} · ${actual.get(block.block) ?? 0}/${block.hours} h${estimate.blockClock[block.block] === undefined ? '' : ` · reloj ${hoursOf(estimate.blockClock[block.block])} h`}`,
+        ),
       ].join('\n'),
       estimate,
     )
@@ -473,8 +486,29 @@ const commands: Record<string, (args: string[]) => Promise<number | void>> = {
   async state([rawKey, state]) {
     const key = requireKey(rawKey)
     if (!state) throw new CliError('Uso: bm state KEY active|paused|blocked [--note "motivo"]')
-    await request<AgentsOverview>(`/agents/estimates/${key}/state`, { method: 'PATCH', body: { state, note: options.note } })
-    print(`${key}: ${state}${options.note ? ` (${options.note})` : ''}.`, { ticketKey: key, state, note: options.note })
+    await request<AgentsOverview>(`/agents/estimates/${key}/state`, { method: 'PATCH', body: { state, note: options.note, reason: options.reason, otherTicket: options.to } })
+    const why = [options.note, options.reason, options.to].filter(Boolean).join(' · ')
+    print(`${key}: ${state}${why ? ` (${why})` : ''}.`, { ticketKey: key, state, note: options.note, reason: options.reason, otherTicket: options.to })
+  },
+
+  async history([rawKey]) {
+    const key = requireKey(rawKey)
+    const estimate = (await request<TicketEstimate[]>('/agents/estimates')).find((item) => item.ticketKey === key)
+    if (!estimate) throw new CliError(`${key} no tiene estimación.`)
+    const { timeline } = estimate
+    const when = (iso: string) => new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+    print(
+      [
+        `${key} · activo ${hoursOf(timeline.activeSeconds)} h · en pausa ${hoursOf(timeline.pausedSeconds)} h · bloqueado ${hoursOf(timeline.blockedSeconds)} h`,
+        ...timeline.byReason.map((item) => `  ${item.state === 'paused' ? 'pausa' : 'bloqueo'} por ${item.reason}: ${hoursOf(item.seconds)} h (${item.count} vez/veces)`),
+        '',
+        ...timeline.history.map(
+          (item) =>
+            `${when(item.startedAt)} → ${item.endedAt ? when(item.endedAt) : 'ahora'} · ${item.state.padEnd(7)} · ${hoursOf(item.seconds)} h${item.reason ? ` · ${item.reason}` : ''}${item.otherTicket ? ` → ${item.otherTicket}` : ''}${item.note ? ` · ${item.note}` : ''}`,
+        ),
+      ].join('\n'),
+      timeline,
+    )
   },
 
   async lessons() {
@@ -489,6 +523,8 @@ const commands: Record<string, (args: string[]) => Promise<number | void>> = {
           return [
             `${item.ticketKey} · ${item.summary} · ${item.includesBackend ? 'con backend' : 'sin backend'} · estimado ${comparison.totalEstimated} h, ejecutado ${comparison.totalActual} h (${deviation > 0 ? '+' : ''}${deviation} %)${comparison.partial ? ' · parcial' : ''}`,
             ...comparison.blocks.filter((block) => block.actual > block.estimated * 1.25 || block.actual < block.estimated * 0.75).map((block) => `  bloque desviado: ${block.block} ${block.estimated} → ${block.actual} h`),
+            ...(item.timeline.byReason.length ? [`  esperas: ${item.timeline.byReason.map((wait) => `${wait.state === 'paused' ? 'pausa' : 'bloqueo'} por ${wait.reason} ${hoursOf(wait.seconds)} h`).join(', ')}`] : []),
+            ...(comparison.totalClock !== undefined ? [`  reloj: ${comparison.totalClock} h de trabajo frente a ${comparison.totalActual} h en Tempo`] : []),
             ...comparison.causes.map((cause) => `  causa: ${cause}`),
             ...comparison.lessons.map((lesson) => `  aprendizaje: ${lesson}`),
           ].join('\n')

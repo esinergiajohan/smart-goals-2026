@@ -1,4 +1,4 @@
-import type { AgentsOverview, BlockStatus, EstimateState, AgentTaskKind, ApprovalStage, PortalTicketConfig, TicketConfigOptions } from '../types/agents.ts'
+import type { AgentsOverview, BlockStatus, EstimateState, AgentTaskKind, ApprovalStage, PortalTicketConfig, TicketConfigOptions, StateReason } from '../types/agents.ts'
 import { apiRequest } from './api.ts'
 
 const ROUTE = '/api/agents'
@@ -74,4 +74,5 @@ export const runEstimate = (ticketKey: string, repositoryId: number) => send('/e
 
 export const setEstimateBlock = (ticketKey: string, block: string, status: BlockStatus) => send(`/estimates/${ticketKey}/blocks`, 'PATCH', { block, status })
 
-export const setEstimateState = (ticketKey: string, state: EstimateState, note?: string) => send(`/estimates/${ticketKey}/state`, 'PATCH', { state, note })
+export const setEstimateState = (ticketKey: string, state: EstimateState, note?: string, reason?: StateReason, otherTicket?: string) =>
+  send(`/estimates/${ticketKey}/state`, 'PATCH', { state, note, reason, otherTicket })

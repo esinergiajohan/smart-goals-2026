@@ -123,7 +123,7 @@ export function AgentsPage() {
             </div>
             <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="agents-page__panel">
               {tab === 'watch' && <TicketWatch tickets={overview.watch} portals={overview.portals} onHandOff={(key, repositoryId) => run(() => api.handOffTicket(key, repositoryId))} onHandOffRanked={() => run(api.handOffRanked)} status={overview.todero} onRun={() => run(api.runTodero)} onUpdate={(key, patch) => run(() => api.updateWatch(key, patch))} />}
-              {tab === 'estimates' && <EstimatorBoard estimates={overview.estimates} status={overview.estimator} onSync={() => run(api.syncEstimates)} onCompare={(key) => run(() => api.compareEstimate(key))} onPublish={(key) => run(() => api.publishComparison(key))} onBlock={(key, block, status) => run(() => api.setEstimateBlock(key, block, status))} onState={(key, state, note) => run(() => api.setEstimateState(key, state, note))} onEstimate={(key, repositoryId) => run(() => api.runEstimate(key, repositoryId))} portals={overview.portals} />}
+              {tab === 'estimates' && <EstimatorBoard estimates={overview.estimates} status={overview.estimator} onSync={() => run(api.syncEstimates)} onCompare={(key) => run(() => api.compareEstimate(key))} onPublish={(key) => run(() => api.publishComparison(key))} onBlock={(key, block, status) => run(() => api.setEstimateBlock(key, block, status))} onState={(key, state, note, reason, otherTicket) => run(() => api.setEstimateState(key, state, note, reason, otherTicket))} onEstimate={(key, repositoryId) => run(() => api.runEstimate(key, repositoryId))} portals={overview.portals} />}
               {tab === 'intake' && (
                 <TicketIntake
                   overview={overview}

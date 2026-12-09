@@ -360,7 +360,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
     const estimateState = rest.match(/^estimates\/([A-Za-z0-9_-]+)\/state$/)
     if (estimateState && method === 'PATCH') {
       const body = await parseBody(req)
-      estimator.setState(estimateState[1].toUpperCase(), body.state, body.note)
+      estimator.setState(estimateState[1].toUpperCase(), body.state, body.note, body.reason, body.otherTicket)
       return sendJson(res, 200, overview())
     }
     const estimateAction = rest.match(/^estimates\/([A-Za-z0-9_-]+)\/(compare|publish-comparison)$/)

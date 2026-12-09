@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { BlockStatus, EstimateComparison, EstimateState, EstimatorStatus, TicketEstimate } from '../../../types/agents.ts'
+import type { BlockStatus, EstimateComparison, EstimateState, EstimatorStatus, StateReason, TicketEstimate } from '../../../types/agents.ts'
 import { Button } from '../../01-atoms/button/Button.tsx'
 import { Input } from '../../01-atoms/input/Input.tsx'
 import { ConfirmDialog } from '../../02-molecules/confirm-dialog/ConfirmDialog.tsx'
@@ -14,13 +14,14 @@ interface EstimatorBoardProps {
   onCompare: (ticketKey: string) => void
   onPublish: (ticketKey: string) => void
   onBlock: (ticketKey: string, block: string, status: BlockStatus) => void
-  onState: (ticketKey: string, state: EstimateState, note?: string) => Promise<boolean>
+  onState: (ticketKey: string, state: EstimateState, note?: string, reason?: StateReason, otherTicket?: string) => Promise<boolean>
   onEstimate: (ticketKey: string, repositoryId: number) => Promise<boolean>
   portals: Array<{ id: number; name: string }>
 }
 
 const STATE_LABEL: Record<EstimateState, string> = { active: 'Activo', paused: 'En pausa', blocked: 'Bloqueado' }
 const BLOCK_LABEL: Record<BlockStatus, string> = { pending: 'Pendiente', in_progress: 'En ejecución', done: 'Terminado' }
+const REASON_LABEL: Record<StateReason, string> = { persona: 'Esperando a otra persona', accesos: 'Accesos o ambiente', ticket: 'Cambio a otro ticket', otro: 'Otro motivo' }
 
 function BlockProgressList({ estimate, onBlock }: { estimate: TicketEstimate; onBlock: EstimatorBoardProps['onBlock'] }) {
   const actualByBlock = new Map((estimate.comparison?.blocks ?? []).map((block) => [block.block, block.actual]))
@@ -59,7 +60,7 @@ function BlockProgressList({ estimate, onBlock }: { estimate: TicketEstimate; on
                 <span style={{ width: `${Math.min(100, Math.round(ratio * 100))}%` }} />
               </div>
               <div className="estimator-board__block-foot">
-                <small>{hours(actual)} de {hours(block.hours)}{ratio > 1 ? ` · se pasó ${hours(actual - block.hours)}` : ''}</small>
+                <small>{hours(actual)} de {hours(block.hours)}{ratio > 1 ? ` · se pasó ${hours(actual - block.hours)}` : ''}{estimate.blockClock[block.block] === undefined ? '' : ` · reloj ${hours(estimate.blockClock[block.block] / 3600)}`}</small>
                 <span>
                   {status !== 'in_progress' && status !== 'done' && <button type="button" onClick={() => onBlock(estimate.ticketKey, block.block, 'in_progress')}>Empezar</button>}
                   {status === 'in_progress' && <button type="button" onClick={() => onBlock(estimate.ticketKey, block.block, 'done')}>Terminar</button>}
@@ -78,13 +79,19 @@ function BlockProgressList({ estimate, onBlock }: { estimate: TicketEstimate; on
 function StateControl({ estimate, onState }: { estimate: TicketEstimate; onState: EstimatorBoardProps['onState'] }) {
   const [state, setState] = useState<EstimateState>(estimate.state)
   const [note, setNote] = useState(estimate.stateNote ?? '')
-  const dirty = state !== estimate.state || (state !== 'active' && note !== (estimate.stateNote ?? ''))
+  const [reason, setReason] = useState<StateReason>(estimate.stateReason ?? 'persona')
+  const current = estimate.timeline.history.at(-1)
+  const [other, setOther] = useState(current?.otherTicket ?? '')
+  const dirty =
+    state !== estimate.state ||
+    (state !== 'active' && (note !== (estimate.stateNote ?? '') || reason !== (estimate.stateReason ?? 'persona') || other !== (current?.otherTicket ?? '')))
   return (
     <form
       className="estimator-board__state"
       onSubmit={(event) => {
         event.preventDefault()
-        void onState(estimate.ticketKey, state, state === 'active' ? undefined : note)
+        if (state === 'active') void onState(estimate.ticketKey, state)
+        else void onState(estimate.ticketKey, state, note || undefined, reason, reason === 'ticket' ? other : undefined)
       }}
     >
       <label>
@@ -93,7 +100,16 @@ function StateControl({ estimate, onState }: { estimate: TicketEstimate; onState
           {(Object.keys(STATE_LABEL) as EstimateState[]).map((item) => <option key={item} value={item}>{STATE_LABEL[item]}</option>)}
         </select>
       </label>
-      {state !== 'active' && <Input aria-label="Motivo" placeholder={state === 'paused' ? 'Motivo (p. ej. prioridad a PSE-3300)' : 'Qué lo bloquea y quién lo resuelve'} value={note} onChange={(event) => setNote(event.target.value)} required maxLength={300} />}
+      {state !== 'active' && (
+        <label>
+          <span>Por qué</span>
+          <select value={reason} onChange={(event) => setReason(event.target.value as StateReason)}>
+            {(Object.keys(REASON_LABEL) as StateReason[]).map((item) => <option key={item} value={item}>{REASON_LABEL[item]}</option>)}
+          </select>
+        </label>
+      )}
+      {state !== 'active' && reason === 'ticket' && <Input aria-label="Ticket al que cambiaste" placeholder="PSE-3300" value={other} onChange={(event) => setOther(event.target.value.toUpperCase())} required maxLength={40} />}
+      {state !== 'active' && <Input aria-label="Motivo" placeholder={state === 'paused' ? 'Motivo (p. ej. prioridad a PSE-3300)' : 'Qué lo bloquea y quién lo resuelve'} value={note} onChange={(event) => setNote(event.target.value)} required={reason !== 'ticket'} maxLength={300} />}
       {dirty && <Button type="submit">Guardar</Button>}
     </form>
   )
@@ -220,12 +236,14 @@ export function EstimatorBoard({ estimates, status, onSync, onCompare, onPublish
                 </span>
               </header>
               {estimate.state !== 'active' && estimate.stateNote && (
-                <p className="estimator-board__paused">{STATE_LABEL[estimate.state]} desde {estimate.stateSince ? new Date(estimate.stateSince).toLocaleString('es-CO') : '—'}: {estimate.stateNote}</p>
+                <p className="estimator-board__paused">{STATE_LABEL[estimate.state]} desde {estimate.stateSince ? new Date(estimate.stateSince).toLocaleString('es-CO') : '—'}{estimate.stateReason ? ` · ${REASON_LABEL[estimate.stateReason]}` : ''}: {estimate.stateNote}</p>
               )}
               {estimate.summary && <p className="estimator-board__title">{estimate.summary}</p>}
               <dl className="estimator-board__numbers">
                 <div><dt>Estimado</dt><dd>{hours(estimate.hours)} <small>({hours(estimate.low)}–{hours(estimate.high)})</small></dd></div>
                 <div><dt>Real (Tempo)</dt><dd>{estimate.actualHours === undefined ? '—' : hours(estimate.actualHours)}</dd></div>
+                <div><dt>Reloj</dt><dd>{Object.keys(estimate.blockClock).length ? hours(Object.values(estimate.blockClock).reduce((sum, value) => sum + value, 0) / 3600) : '—'}</dd></div>
+                <div><dt>En espera</dt><dd title={estimate.timeline.byReason.map((item) => `${STATE_LABEL[item.state]} · ${REASON_LABEL[item.reason]}: ${hours(item.seconds / 3600)}`).join('\n')}>{hours((estimate.timeline.pausedSeconds + estimate.timeline.blockedSeconds) / 3600)}</dd></div>
                 <div>
                   <dt>{estimate.done ? 'Desviación' : 'Consumido'}</dt>
                   <dd>

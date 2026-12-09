@@ -185,6 +185,32 @@ export interface EstimateBlock {
 
 export type BlockStatus = 'pending' | 'in_progress' | 'done'
 export type EstimateState = 'active' | 'paused' | 'blocked'
+export type StateReason = 'persona' | 'accesos' | 'ticket' | 'otro'
+
+export interface StateInterval {
+  state: EstimateState
+  reason?: StateReason
+  note?: string
+  otherTicket?: string
+  startedAt: string
+  endedAt?: string
+  seconds: number
+}
+
+export interface ReasonTotal {
+  state: Exclude<EstimateState, 'active'>
+  reason: StateReason
+  seconds: number
+  count: number
+}
+
+export interface EstimateTimeline {
+  activeSeconds: number
+  pausedSeconds: number
+  blockedSeconds: number
+  byReason: ReasonTotal[]
+  history: StateInterval[]
+}
 
 export interface BlockProgress {
   status: BlockStatus
@@ -201,6 +227,7 @@ export interface ComparisonBlock {
   block: string
   estimated: number
   actual: number
+  clock?: number
   note: string
 }
 
@@ -213,6 +240,9 @@ export interface EstimateComparison {
   summary: string
   causes: string[]
   lessons: string[]
+  totalClock?: number
+  pausedHours?: number
+  blockedHours?: number
   commentUrl?: string
 }
 
@@ -242,6 +272,9 @@ export interface TicketEstimate {
   state: EstimateState
   stateNote?: string
   stateSince?: string
+  stateReason?: StateReason
+  timeline: EstimateTimeline
+  blockClock: Record<string, number>
 }
 
 export interface EstimatorStatus {

@@ -1,5 +1,5 @@
 import type { TaskLeftovers } from '../leftovers.ts'
-import { integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import type { ReviewResult, ReviewRole, ReviewStatus } from '../../src/types/review.ts'
 import type { TicketBranches } from '../../src/types/jira.ts'
 import type {
@@ -16,6 +16,7 @@ import type {
   EstimateComparison,
   EstimateState,
   IntakeStage,
+  StateReason,
   TemplateStage,
   WatchState,
 } from '../../src/types/agents.ts'
@@ -274,3 +275,20 @@ export const ticketEstimates = sqliteTable('ticket_estimates', {
   stateNote: text('state_note'),
   stateSince: text('state_since'),
 })
+
+export const ticketEstimateStates = sqliteTable(
+  'ticket_estimate_states',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    ticketKey: text('ticket_key')
+      .notNull()
+      .references(() => ticketEstimates.ticketKey, { onDelete: 'cascade' }),
+    state: text('state').$type<EstimateState>().notNull(),
+    reason: text('reason').$type<StateReason>(),
+    note: text('note'),
+    otherTicket: text('other_ticket'),
+    startedAt: text('started_at').notNull(),
+    endedAt: text('ended_at'),
+  },
+  (table) => [index('ticket_estimate_states_ticket_idx').on(table.ticketKey, table.startedAt)],
+)
