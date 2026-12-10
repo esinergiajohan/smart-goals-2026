@@ -8,7 +8,7 @@ import type { Db } from './db/client.ts'
 import { agentMessages, ingestState } from './db/schema.ts'
 import { fetchIssueStatus, fetchNewAssignedIssues, ISSUE_KEY, type JiraEnv } from './jira-api.ts'
 import { runProcess } from './process.ts'
-import { ensureIntake } from './ticket-intake.ts'
+import { ensureIntake, receiveAutomatically } from './ticket-intake.ts'
 import { isNotLoggedIn, isUsageLimit, recordAuthFailure, recordUsageLimit, usageLimitUntil } from './usage-limit.ts'
 import { isWithinWorkingHours } from './working-hours.ts'
 
@@ -140,7 +140,8 @@ export const createIngestRunner = (db: Db, config: IngestConfig, onChange: () =>
     let created = 0
     for (const issue of issues) {
       const result = enqueueTask(db, { source: 'jira', sourceRef: `jira:${issue.key}`, kind: 'code', title: issue.summary, ticketKey: issue.key.toUpperCase() })
-      ensureIntake(db, { ticketKey: issue.key.toUpperCase(), summary: issue.summary, source: 'jira' })
+      const key = issue.key.toUpperCase()
+      if (ensureIntake(db, { ticketKey: key, summary: issue.summary, source: 'jira' })) await receiveAutomatically(db, config.jiraEnv, key)
       if (result.created) created += 1
     }
     return created

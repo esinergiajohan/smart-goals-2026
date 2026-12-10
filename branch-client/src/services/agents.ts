@@ -59,7 +59,7 @@ export const fetchConfigOptions = () => apiRequest<TicketConfigOptions>(`${ROUTE
 export const savePortalConfig = (config: Omit<PortalTicketConfig, 'portal'>) =>
   send(`/ticket-config/${config.repositoryId}`, 'PUT', config)
 
-export const applyIntake = (ticketKey: string, repositoryId: number, respond: boolean, responseText?: string) =>
+export const applyIntake = (ticketKey: string, repositoryId: number | undefined, respond: boolean, responseText?: string) =>
   send(`/intake/${ticketKey}/apply`, 'POST', { repositoryId, respond, responseText })
 
 export const dismissIntake = (ticketKey: string) => send(`/intake/${ticketKey}/dismiss`, 'POST')

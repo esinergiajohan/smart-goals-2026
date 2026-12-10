@@ -1,3 +1,4 @@
+import { and, eq } from 'drizzle-orm'
 import type { AgentKind, TemplateStage } from '../src/types/agents.ts'
 import type { Db } from './db/client.ts'
 import { agents, messageTemplates } from './db/schema.ts'
@@ -24,7 +25,7 @@ const AGENT_SEEDS: AgentSeed[] = [
   { slug: 'relevo', name: 'Relevo', role: 'Actualizaciones', definition: 'drupal-updater', kind: 'specialist', color: '#a3e635' },
   { slug: 'cuenta', name: 'Cuenta', role: 'Costos AWS', definition: 'drupal-aws-ops', kind: 'specialist', color: '#facc15' },
   { slug: 'titiritero', name: 'Titiritero', role: 'Pruebas E2E', definition: 'drupal-playwright', kind: 'specialist', color: '#f472b6' },
-  { slug: 'portero', name: 'Portero', role: 'Recepcionista (próximamente)', definition: 'recepcionista', kind: 'ops', color: '#94a3b8' },
+  { slug: 'portero', name: 'Portero', role: 'Recepcionista', definition: 'recepcionista', kind: 'ops', color: '#94a3b8' },
   { slug: 'todero', name: 'Todero', role: 'Revisor de estados', definition: 'todero', kind: 'ops', color: '#f97316' },
   { slug: 'estimator', name: 'Estimator', role: 'Estimador de tickets', definition: 'drupal-estimator', kind: 'ops', color: '#22d3ee' },
 ]
@@ -117,6 +118,7 @@ export const seedAgentDefaults = (db: Db) => {
   const knownAgents = new Set(db.select().from(agents).all().map((row) => row.slug))
   const missingAgents = AGENT_SEEDS.filter((seed) => !knownAgents.has(seed.slug))
   if (missingAgents.length) db.insert(agents).values(missingAgents.map((seed) => ({ ...seed, createdAt: now }))).run()
+  db.update(agents).set({ role: 'Recepcionista' }).where(and(eq(agents.slug, 'portero'), eq(agents.role, 'Recepcionista (próximamente)'))).run()
 
   const knownTemplates = new Set(db.select().from(messageTemplates).all().map((row) => row.slug))
   const missingTemplates = TEMPLATE_SEEDS.filter((seed) => !knownTemplates.has(seed.slug))

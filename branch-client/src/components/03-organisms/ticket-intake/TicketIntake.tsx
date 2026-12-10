@@ -10,7 +10,7 @@ const SOURCE = { jira: 'Jira', slack: 'Slack', manual: 'Pegado', demo: 'Demo' } 
 
 interface TicketIntakeProps {
   overview: AgentsOverview
-  onApply: (ticketKey: string, repositoryId: number, respond: boolean, responseText?: string) => Promise<boolean>
+  onApply: (ticketKey: string, repositoryId: number | undefined, respond: boolean, responseText?: string) => Promise<boolean>
   onDismiss: (ticketKey: string) => void
   onSaveConfig: (config: Omit<PortalTicketConfig, 'portal'>) => Promise<boolean>
   loadOptions: () => Promise<TicketConfigOptions>
@@ -21,11 +21,11 @@ function IntakeCard({ item, overview, draft, onApply, onDismiss }: { item: Intak
   const [text, setText] = useState(draft)
   const [busy, setBusy] = useState(false)
   const config = overview.portalConfigs.find((entry) => entry.repositoryId === Number(repositoryId))
-  const ready = Boolean(repositoryId && config)
+  const ready = !repositoryId || Boolean(config)
 
   const apply = async (respond: boolean) => {
     setBusy(true)
-    await onApply(item.ticketKey, Number(repositoryId), respond, text)
+    await onApply(item.ticketKey, repositoryId ? Number(repositoryId) : undefined, respond, text)
     setBusy(false)
   }
 
@@ -41,7 +41,7 @@ function IntakeCard({ item, overview, draft, onApply, onDismiss }: { item: Intak
       <label className="ticket-intake__field">
         <span>Portal</span>
         <select value={repositoryId} onChange={(event) => setRepositoryId(event.target.value)}>
-          <option value="">Elegir portal…</option>
+          <option value="">Según Cliente (Aplicación) del ticket</option>
           {overview.portals.map((portal) => <option key={portal.id} value={portal.id}>{portal.name}</option>)}
         </select>
       </label>
@@ -136,7 +136,7 @@ export function TicketIntake({ overview, onApply, onDismiss, onSaveConfig, loadO
   return (
     <section className="ticket-intake" aria-label="Recepción de tickets">
       <p className="ticket-intake__hint">
-        Cada ticket nuevo de PSE pasa por aquí: primero la respuesta genérica al cliente (cubre el SLA de primera respuesta) y, justo después, los campos obligatorios en Jira. Tú revisas y envías.
+        Portero recibe solo cada PSE nuevo: identifica el sitio por Cliente (Aplicación), asigna el Account, publica la respuesta genérica al cliente y lo pasa a En curso. Aquí quedan los que no pudo terminar, con el motivo.
       </p>
       {pending.length === 0 && <p className="ticket-intake__hint">No hay tickets por recibir.</p>}
       <ul className="ticket-intake__list">

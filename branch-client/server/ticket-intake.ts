@@ -1,13 +1,16 @@
 import { and, eq } from 'drizzle-orm'
 import type { AgentTaskSource, TicketConfigOptions } from '../src/types/agents.ts'
 import type { Db } from './db/client.ts'
-import { agentMessages, agentTasks, portalTicketConfig, repositories, ticketIntake, tickets } from './db/schema.ts'
-import { createJiraContext, type JiraContext, type JiraEnv } from './jira-api.ts'
+import { agentMessages, agentTasks, messageTemplates, portalTicketConfig, repositories, ticketIntake, tickets } from './db/schema.ts'
+import { createJiraContext, transitionIssue, type JiraContext, type JiraEnv } from './jira-api.ts'
+import { fillTemplate, greeting } from '../src/utils/agents.ts'
 
 const FIELD_APPLICATION = 'customfield_10484'
 const FIELD_CUSTOMER_ACCOUNT = 'customfield_11426'
 const FIELD_TEMPO_ACCOUNT = 'customfield_10307'
 const PREVENTIVE_PROJECT = /^PSE-\d+$/i
+const STARTABLE_STATUS = /^(abiert|reabiert|open|reopened)/i
+const START_TRANSITION = /agente inicia a trabajar/i
 const OPTIONS_TTL_MS = 60 * 60_000
 const TEMPO_BASE_URL = 'https://api.tempo.io/4'
 
@@ -83,6 +86,7 @@ interface TicketState {
   application?: string
   customerAccount?: string
   tempoAccount?: string
+  tempoAccountId?: number
   estimateSeconds: number
   assigneeId?: string
 }
@@ -91,23 +95,25 @@ const readState = async (context: JiraContext, key: string): Promise<TicketState
   const issue = (await request(
     context,
     `/rest/api/3/issue/${key}?fields=status,assignee,timeoriginalestimate,${FIELD_APPLICATION},${FIELD_CUSTOMER_ACCOUNT},${FIELD_TEMPO_ACCOUNT}`,
-  )) as { fields: Record<string, { value?: string; name?: string; accountId?: string } | number | null | undefined> }
-  const field = (id: string) => issue.fields[id] as { value?: string; name?: string; accountId?: string } | null | undefined
+  )) as { fields: Record<string, { id?: number | string; value?: string; name?: string; accountId?: string } | number | null | undefined> }
+  const field = (id: string) => issue.fields[id] as { id?: number | string; value?: string; name?: string; accountId?: string } | null | undefined
+  const tempo = field(FIELD_TEMPO_ACCOUNT)
   return {
     status: field('status')?.name ?? '',
     application: field(FIELD_APPLICATION)?.value,
     customerAccount: field(FIELD_CUSTOMER_ACCOUNT)?.value,
-    tempoAccount: field(FIELD_TEMPO_ACCOUNT)?.value,
+    tempoAccount: tempo?.value,
+    tempoAccountId: tempo?.id === undefined ? undefined : Number(tempo.id),
     estimateSeconds: Number(issue.fields.timeoriginalestimate ?? 0),
     assigneeId: field('assignee')?.accountId,
   }
 }
 
 const setField = (context: JiraContext, key: string, fields: Record<string, unknown>) =>
-  request(context, `/rest/api/3/issue/${key}?notifyUsers=false`, { method: 'PUT', body: JSON.stringify({ fields }) })
+  request(context, `/rest/api/3/issue/${key}`, { method: 'PUT', body: JSON.stringify({ fields }) })
 
 const setTempoAccount = async (context: JiraContext, key: string, id: number) => {
-  const shapes: unknown[] = [{ id }, { id: String(id) }, { id: String(id), value: String(id) }]
+  const shapes: unknown[] = [id, { id }, { id: String(id) }]
   let lastError = ''
   for (const shape of shapes) {
     try {
@@ -157,31 +163,64 @@ export const fetchConfigOptions = async (env: JiraEnv): Promise<TicketConfigOpti
 
 export interface ApplyInput {
   ticketKey: string
-  repositoryId: number
+  repositoryId?: number
   respond: boolean
   responseText?: string
 }
 
+export const portalForApplication = (db: Db, application: string) =>
+  db.select().from(portalTicketConfig).all().find((config) => config.application === application)
+
+const portalName = (db: Db, repositoryId: number) =>
+  db.select().from(repositories).where(eq(repositories.id, repositoryId)).get()?.name ?? `portal ${repositoryId}`
+
+export const firstResponseText = (db: Db) => {
+  const template = db.select().from(messageTemplates).all().find((row) => row.stage === 'first_response')
+  return template ? fillTemplate(template.body, { saludo: greeting() }).trim() : ''
+}
+
+interface JiraCommentMeta {
+  author?: { accountId?: string }
+  jsdPublic?: boolean
+  properties?: Array<{ key: string; value?: { internal?: boolean } }>
+}
+
+const hasPublicReplyFrom = async (context: JiraContext, key: string, accountId: string) => {
+  const page = (await request(context, `/rest/api/3/issue/${key}/comment?expand=properties&maxResults=100`)) as { comments?: JiraCommentMeta[] }
+  return (page.comments ?? []).some((comment) => {
+    if (comment.author?.accountId !== accountId) return false
+    const internal = comment.properties?.some((property) => property.key === 'sd.public.comment' && property.value?.internal === true)
+    return comment.jsdPublic ?? !internal
+  })
+}
+
 export const applyIntake = async (db: Db, env: JiraEnv, input: ApplyInput) => {
-  const config = db.select().from(portalTicketConfig).where(eq(portalTicketConfig.repositoryId, input.repositoryId)).get()
-  if (!config) throw new IntakeError('Este portal no tiene la configuración del ticket. Complétala abajo antes de continuar.')
   const context = requireContext(env)
-  const lines: string[] = []
+  const key = input.ticketKey
+  const before = await readState(context, key)
 
-  let responseUrl: string | undefined
-  if (input.respond) {
-    const text = input.responseText?.trim()
-    if (!text) throw new IntakeError('Falta el texto de la primera respuesta.')
-    const comment = (await request(context, `/rest/servicedeskapi/request/${input.ticketKey}/comment`, {
-      method: 'POST',
-      body: JSON.stringify({ body: text, public: true }),
-    })) as { id?: string } | null
-    responseUrl = comment?.id ? `${context.baseUrl}/browse/${input.ticketKey}?focusedCommentId=${comment.id}` : undefined
-    lines.push('Primera respuesta pública publicada.')
+  const byApplication = before.application ? portalForApplication(db, before.application) : undefined
+  const chosen = input.repositoryId
+    ? db.select().from(portalTicketConfig).where(eq(portalTicketConfig.repositoryId, input.repositoryId)).get()
+    : undefined
+  if (input.repositoryId && !chosen) throw new IntakeError('Este portal no tiene la configuración del ticket. Complétala abajo antes de continuar.')
+  if (before.application && !byApplication) {
+    throw new IntakeError(`Ningún portal tiene configurada la aplicación «${before.application}». Configúrala abajo y reintenta.`)
   }
+  if (byApplication && chosen && byApplication.repositoryId !== chosen.repositoryId) {
+    throw new IntakeError(
+      `El ticket dice Cliente (Aplicación) = «${before.application}», que es el portal ${portalName(db, byApplication.repositoryId)}. No sobrescribo el dato del cliente: elige ese portal o corrige la aplicación en Jira.`,
+    )
+  }
+  const config = byApplication ?? chosen
+  if (!config) throw new IntakeError('El ticket no tiene Cliente (Aplicación): elige el portal para completarlo.')
 
-  const before = await readState(context, input.ticketKey)
   const me = ((await request(context, '/rest/api/3/myself')) as { accountId: string }).accountId
+  const lines: string[] = [
+    byApplication
+      ? `1. Sitio: ${portalName(db, config.repositoryId)} (por Cliente (Aplicación) = ${config.application})`
+      : `1. Sitio: ${portalName(db, config.repositoryId)} (elegido a mano; el ticket no traía aplicación)`,
+  ]
   const attempt = async (label: string, task: () => Promise<unknown>) => {
     try {
       await task()
@@ -191,51 +230,103 @@ export const applyIntake = async (db: Db, env: JiraEnv, input: ApplyInput) => {
     }
   }
 
-  await attempt(`Cliente (Aplicación) = ${config.application}`, () =>
-    setField(context, input.ticketKey, { [FIELD_APPLICATION]: { value: config.application } }))
-  await attempt(`Cliente (Cuenta) = ${config.customerAccount}`, () =>
-    setField(context, input.ticketKey, { [FIELD_CUSTOMER_ACCOUNT]: { value: config.customerAccount } }))
-  await attempt(`Account = ${config.tempoAccountName}`, () => setTempoAccount(context, input.ticketKey, config.tempoAccountId))
-  if (before.estimateSeconds > 0) lines.push(`Estimación original: ya tenía ${before.estimateSeconds / 3600} h, la dejé`)
-  else {
-    await attempt(`Estimación original = ${config.estimate}`, () =>
-      setField(context, input.ticketKey, { timetracking: { originalEstimate: config.estimate } }))
+  if (!before.application) {
+    await attempt(`   Cliente (Aplicación) = ${config.application}`, () => setField(context, key, { [FIELD_APPLICATION]: { value: config.application } }))
   }
-  if (before.assigneeId === me) lines.push('Persona asignada: ya eras tú')
-  else await attempt('Persona asignada = tú', () => setField(context, input.ticketKey, { assignee: { accountId: me } }))
+  if (!before.customerAccount) {
+    await attempt(`   Cliente (Cuenta) = ${config.customerAccount}`, () =>
+      setField(context, key, { [FIELD_CUSTOMER_ACCOUNT]: { value: config.customerAccount } }))
+  } else if (before.customerAccount !== config.customerAccount) {
+    lines.push(`   Cliente (Cuenta): tiene «${before.customerAccount}» y debería ser «${config.customerAccount}». No lo cambio: revísalo.`)
+  }
 
-  const after = await readState(context, input.ticketKey)
+  if (before.tempoAccountId === config.tempoAccountId) lines.push(`2. Account: ya era ${config.tempoAccountName}`)
+  else if (before.tempoAccountId !== undefined) {
+    lines.push(`2. Account: tiene «${before.tempoAccount}» y debería ser «${config.tempoAccountName}». No lo cambio: revísalo.`)
+  } else await attempt(`2. Account = ${config.tempoAccountName}`, () => setTempoAccount(context, key, config.tempoAccountId))
+
+  if (before.estimateSeconds > 0) lines.push(`   Estimación original: ya tenía ${before.estimateSeconds / 3600} h, la dejé`)
+  else await attempt(`   Estimación original = ${config.estimate}`, () => setField(context, key, { timetracking: { originalEstimate: config.estimate } }))
+  if (before.assigneeId === me) lines.push('   Persona asignada: ya eras tú')
+  else await attempt('   Persona asignada = tú', () => setField(context, key, { assignee: { accountId: me } }))
+
+  let responseUrl: string | undefined
+  const isNew = STARTABLE_STATUS.test(before.status)
+  const expectReply = input.respond && isNew
+  if (input.respond && !isNew) lines.push(`3. Mensaje al cliente: el ticket ya está en «${before.status}», no publico la primera respuesta`)
+  else if (input.respond) {
+    if (await hasPublicReplyFrom(context, key, me)) lines.push('3. Mensaje al cliente: ya tenía una respuesta tuya pública, no publico otra')
+    else {
+      const text = input.responseText?.trim() || firstResponseText(db)
+      if (!text) lines.push('3. Mensaje al cliente: FALLÓ (no hay plantilla de primera respuesta)')
+      else {
+        await attempt('3. Mensaje al cliente (público)', async () => {
+          const comment = (await request(context, `/rest/servicedeskapi/request/${key}/comment`, {
+            method: 'POST',
+            body: JSON.stringify({ body: text, public: true }),
+          })) as { id?: string } | null
+          responseUrl = comment?.id ? `${context.baseUrl}/browse/${key}?focusedCommentId=${comment.id}` : undefined
+        })
+      }
+    }
+  } else lines.push('3. Mensaje al cliente: omitido (solo configurar)')
+
+  if (!isNew) lines.push(`4. Estado: ya estaba en «${before.status}», no lo toco`)
+  else {
+    await attempt('4. Estado → En curso', async () => {
+      const moved = await transitionIssue(env, key, START_TRANSITION)
+      if (!moved) throw new Error('no está disponible la transición «Agente inicia a trabajar»')
+    })
+  }
+
+  const after = await readState(context, key)
   const mismatches = [
     after.application !== config.application && 'Cliente (Aplicación)',
     after.customerAccount !== config.customerAccount && 'Cliente (Cuenta)',
-    after.tempoAccount !== config.tempoAccountName && 'Account',
+    after.tempoAccountId !== config.tempoAccountId && 'Account',
     after.estimateSeconds <= 0 && 'Estimación original',
     after.assigneeId !== me && 'Persona asignada',
+    expectReply && !(await hasPublicReplyFrom(context, key, me)) && 'Mensaje al cliente',
+    STARTABLE_STATUS.test(after.status) && 'Estado',
   ].filter(Boolean)
-  lines.push(mismatches.length ? `Verificación: NO coincide ${mismatches.join(', ')}` : 'Verificación en Jira: los 5 campos coinciden.')
+  lines.push(mismatches.length ? `Verificación en Jira: NO coincide ${mismatches.join(', ')}` : `Verificación en Jira: todo en orden (estado «${after.status}»).`)
 
   const report = lines.join('\n')
   const ok = mismatches.length === 0
   db.update(ticketIntake)
     .set({
       stage: ok ? 'done' : 'pending',
-      repositoryId: input.repositoryId,
+      repositoryId: config.repositoryId,
       report,
-      error: ok ? null : 'Quedaron campos sin aplicar; revisa el reporte y reintenta.',
+      error: ok ? null : 'Quedó algo sin aplicar o distinto de lo esperado; revisa el reporte.',
       doneAt: ok ? new Date().toISOString() : null,
       ...(responseUrl && { responseUrl }),
     })
-    .where(eq(ticketIntake.ticketKey, input.ticketKey))
+    .where(eq(ticketIntake.ticketKey, key))
     .run()
 
   db.update(agentTasks)
-    .set({ repositoryId: input.repositoryId })
-    .where(and(eq(agentTasks.ticketKey, input.ticketKey), eq(agentTasks.status, 'queued')))
+    .set({ repositoryId: config.repositoryId })
+    .where(and(eq(agentTasks.ticketKey, key), eq(agentTasks.status, 'queued')))
     .run()
   db.insert(agentMessages)
-    .values({ role: 'agent', kind: 'text', body: `${input.ticketKey}: recepción ${ok ? 'completa' : 'incompleta'}\n${report}`, createdAt: new Date().toISOString() })
+    .values({ role: 'agent', kind: 'text', body: `${key}: recepción ${ok ? 'completa' : 'incompleta'}\n${report}`, createdAt: new Date().toISOString() })
     .run()
   return { ok, report }
+}
+
+export const receiveAutomatically = async (db: Db, env: JiraEnv, ticketKey: string) => {
+  const row = db.select().from(ticketIntake).where(eq(ticketIntake.ticketKey, ticketKey)).get()
+  if (!row || row.stage !== 'pending') return
+  try {
+    await applyIntake(db, env, { ticketKey, respond: true })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No se pudo recibir el ticket.'
+    db.update(ticketIntake).set({ error: message }).where(eq(ticketIntake.ticketKey, ticketKey)).run()
+    db.insert(agentMessages)
+      .values({ role: 'agent', kind: 'handoff', body: `Portero no pudo recibir ${ticketKey}: ${message}`, createdAt: new Date().toISOString() })
+      .run()
+  }
 }
 
 export { IntakeError }

@@ -409,7 +409,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
       const body = await parseBody(req)
       await applyIntake(db, jiraEnv, {
         ticketKey: key,
-        repositoryId: parseRepository(body.repositoryId) ?? invalid('repositoryId'),
+        repositoryId: parseRepository(body.repositoryId) ?? undefined,
         respond: body.respond === true,
         responseText: typeof body.responseText === 'string' ? body.responseText : undefined,
       }).catch((error: unknown) => {
