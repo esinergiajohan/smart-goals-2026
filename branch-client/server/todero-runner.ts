@@ -11,16 +11,13 @@ import {
   type RecentComment,
 } from './jira-api.ts'
 import { runProcess } from './process.ts'
-import { isWithinWorkingHours, type WorkingHours } from './working-hours.ts'
-import { isNotLoggedIn, isUsageLimit, recordAuthFailure, recordUsageLimit, usageLimitUntil } from './usage-limit.ts'
+import { isNotLoggedIn, isUsageLimit, recordAuthFailure, recordUsageLimit } from './usage-limit.ts'
 
 export interface ToderoConfig {
   claudeBin: string
   claudeConfigDir?: string
   model: string
   effort: string
-  intervalMinutes: number
-  workingHours: WorkingHours
   jiraEnv: JiraEnv
 }
 
@@ -151,7 +148,6 @@ const mapLimit = async <T, R>(items: T[], limit: number, task: (item: T) => Prom
 export const createToderoRunner = (db: Db, config: ToderoConfig, onChange: () => void = () => undefined) => {
   let running = false
   let progress: string | undefined
-  let timer: NodeJS.Timeout | undefined
 
   const getState = (key: string) => db.select().from(ingestState).where(eq(ingestState.key, key)).get()?.value
   const setState = (key: string, value: string) =>
@@ -337,12 +333,6 @@ export const createToderoRunner = (db: Db, config: ToderoConfig, onChange: () =>
   return {
     status,
     sweep,
-    start() {
-      timer = setInterval(() => {
-        if (getState('enabled') === '1' && isWithinWorkingHours(config.workingHours) && !usageLimitUntil(db)) void sweep()
-      }, config.intervalMinutes * 60_000)
-      timer.unref()
-    },
   }
 }
 

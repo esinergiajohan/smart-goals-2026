@@ -59,11 +59,8 @@ const toderoRunner = createToderoRunner(db, {
   claudeConfigDir: process.env.BRANCH_CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR,
   model: process.env.TODERO_MODEL ?? 'claude-haiku-5-5',
   effort: process.env.TODERO_EFFORT ?? 'low',
-  intervalMinutes: Number(process.env.TODERO_INTERVAL_MIN ?? 60),
-  workingHours: { from: 7, to: 19, days: [1, 2, 3, 4, 5], timeZone: 'America/Bogota' },
   jiraEnv: process.env,
 })
-toderoRunner.start()
 const agentsHandler = createAgentsHandler(db, ingestRunner, agentRunner, toderoRunner, process.env)
 const repositoriesHandler = createRepositoriesHandler(db)
 const reviewConfig = {
