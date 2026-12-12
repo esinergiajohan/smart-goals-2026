@@ -99,6 +99,14 @@ const ALLOWED_TOOLS = [
 ]
 
 const IA_NUBE = '/Users/johan/.claude/bin/ia-nube'
+
+export const iaFixSteps = (key: string, repoPath: string) =>
+  `ia-fix se rindió con un PR en rojo (descartó su cambio por alcance, no pudo, agotó intentos o el job que falla no es de calidad de código). No le preguntes a Johan si mergea con el CI en rojo. Haz esto:
+(1) Lee la falla real (gh run view <run> --log-failed) y ubica el archivo que hay que cambiar. Si la falla ya existía antes del PR, igual se corrige: dilo en la nota.
+(2) Comprueba si ia-dev puede arreglarlo en una sub-issue: la ruta debe cumplir la regex ALLOWED de ${repoPath}/.github/workflows/ia-dev.yml y el archivo debe existir en feature/${key} (desde el repositorio, git fetch y luego git log -1 --format=%h origin/feature/${key} -- <ruta>: si no imprime nada, no existe).
+(3) Si puede: crea la sub-issue con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <corregir la falla>" --cuerpo <archivo> --padre <issue original del ticket>, con la falla exacta, la causa verificada, la ruta y como criterio de aceptación el job en verde. Es la prioridad del ticket: no crees otras hasta que se resuelva. Deja la nota interna en Jira, corta y sin mencionar a nadie (--list antes para no duplicar): «Se creó la sub-issue #<n> para <la falla>. Bloquea el PR #<m>, así que va primero.» Termina con "cloud".
+(4) Si no puede (ruta fuera de ALLOWED, archivo que solo existe en develop o staging, o el propio workflow del CI): no crees la sub-issue, porque ia-dev la descartaría y se volvería a trabar. Elige tú la corrección técnica concreta (archivo y cambio; no un menú de opciones), deja la nota interna «El PR #<m> sigue en rojo por <falla> en <archivo>, que ia-dev no puede tocar. Se corrige aparte: <corrección>.» y termina con needs_user: en una línea, qué hay que cambiar, dónde y quién lo hace (Johan; Andrés si es el workflow del CI o staging).
+(5) Si el PR en rojo va hacia staging, es de Andrés: no hagas nada más que decirlo en summary.`
 const CLOUD_POLL_MS = 5 * 60_000
 const MAX_CLOUD_WAKEUPS = 6
 const CLOUD_TOOLS = [
@@ -255,7 +263,7 @@ Este portal trabaja por issues en la nube (ia-dev): el análisis del código, la
 5. Código o dependencias: escribe el cuerpo del issue en ${outputDir}/issue.md (evidencia, causa raíz verificada, rutas exactas dentro de ALLOWED, criterios de aceptación medibles, qué no tocar; dependencias solo con composer_request.json) y créalo con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <resumen>" --cuerpo ${outputDir}/issue.md. Si el ticket ya tiene un issue con PR, todo hallazgo o corrección va en una sub-issue con --padre <n>; nunca relances un issue que ya tiene PR. Al crear el issue termina con status "cloud" y en summary el número del issue y qué pediste: Branch Manager vigila GitHub sin IA y te despierta si ia-dev se bloquea o cuando el trabajo quede en develop.
 6. Investigación sin código: no va a ia-dev. El repositorio lo analiza la nube con ${IA_NUBE} preguntar <issue o PR> -C ${repoPath} --file <pedido> --marca <MARCA>; el entorno lo revisas tú. Antes de preguntarle algo al cliente agota lo que está a nuestro alcance; al cliente solo van preguntas puntuales.
 7. Si te despiertan porque ia-dev se bloqueó: verifica con evidencia, escribe la decisión al final del cuerpo del issue (gh issue edit <n> --body-file <archivo>), quita ia-bloqueado y pon ia-dev, y termina otra vez con "cloud". Si la decisión es de Johan o del cliente, termina con needs_user.
-7b. Si te despiertan con IA-FIX-TRABADO (ia-fix descartó su cambio por alcance, no pudo, agotó intentos o no actúa porque el job que falla no es de calidad de código): un PR no se queda quieto por eso y no se lo pasas a Johan: no termines con needs_user ni le preguntes si mergea con el CI en rojo. Lee la salida real del job (gh run view <run> --log-failed) y verifica si la falla ya existe en la rama destino sin el PR; aunque venga de antes (deuda de develop o de otro ticket), igual se corrige con la sub-issue, y lo dices en su cuerpo y en la nota. Crea una sub-issue con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <corregir la falla>" --cuerpo <archivo> --padre <issue original del ticket>, con la falla exacta, la causa verificada, las rutas que ia-fix quiso tocar o las que hay que tocar, y como criterio de aceptación el job en verde. Una falla de CI deja el PR sin merge, así que esa sub-issue es la prioridad del ticket: no crees otras hasta que se resuelva. Solo si lo que falló no impide el merge, es trabajo para después. Deja una nota interna en Jira, corta y sin mencionar a nadie (--list antes para no duplicar): «Se creó la sub-issue #<n> para <la falla, en pocas palabras>. Bloquea el avance del PR #<m>, así que va primero.» o «Se creó la sub-issue #<n> para <la falla>. Se aborda después.» Termina con "cloud". Si la falla es del PR hacia staging, no crees sub-issue: es de Andrés; dilo en summary.
+7b. Si te despiertan con IA-FIX-TRABADO: ${iaFixSteps(key, repoPath)}
 8. Si te despiertan porque quedó en develop: valida en Dev solo cuando el despliegue terminó. Si hacen falta comandos en Dev (import de Site Studio, cohesion:rebuild, cim, cr), pídeselos a Johan con needs_user y la lista exacta por sitio, y valida cuando te responda. Toma la evidencia, deja la nota interna en Jira (--list antes para no duplicar) y termina con done; los PR a staging quedan para Andrés si no tenemos permisos.
 9. ${RULES}
 ${ACQUIA_NOTES}
@@ -1022,8 +1030,8 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
           next,
           `IA-FIX-TRABADO. ${newlyStuck
             .map(({ pull }) => `PR #${pull.number} (${pull.head} → ${pull.base}) con CI en rojo${pull.failed?.length ? ` (fallan: ${pull.failed.join(', ')})` : ''}: ${pull.stuck}`)
-            .join(' | ')}. Sigue el paso 7b: crea la sub-issue y deja la nota en Jira, aunque la falla venga de antes del PR.`,
-          'ia-fix no pudo corregir el CI: abro sub-issue',
+            .join(' | ')}.\n${iaFixSteps(key, repository.path)}`,
+          'ia-fix no pudo corregir el CI: lo retomo',
         )
         continue
       }

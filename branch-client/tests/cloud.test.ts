@@ -144,11 +144,16 @@ check('5 avisa el conflicto', messages().some((body) => body.startsWith('El PR #
 // 5b. ia-fix trabado: despierta al agente para abrir la sub-issue, una sola vez por el mismo motivo.
 cloudNow = { issues: [issue(10, ['ia-listo'])], pulls: [pull(21, 'develop', 'OPEN', { ci: 'bad', failed: ['phpunit'], stuck: '🚧 ia-fix descartó el cambio: toca módulos o temas que este PR no toca.' })] }
 await runner.maintain()
-check('5b vuelve a la cola', task().status === 'queued' && task().phase === 'ia-fix no pudo corregir el CI: abro sub-issue', `${task().status} ${task().phase}`)
+check('5b vuelve a la cola', task().status === 'queued' && task().phase === 'ia-fix no pudo corregir el CI: lo retomo', `${task().status} ${task().phase}`)
 plan('cloud', 'Creé la sub-issue #12 y dejé la nota en Jira.')
 await runOnce()
 check('5b el aviso llega con la falla', argAfter('-p').includes('IA-FIX-TRABADO') && argAfter('-p').includes('PR #21') && argAfter('-p').includes('fallan: phpunit'), argAfter('-p').slice(0, 300))
 check('5b el prompt explica la sub-issue y la nota', argAfter('--append-system-prompt').includes('IA-FIX-TRABADO') && argAfter('--append-system-prompt').includes('--padre'))
+check(
+  '5b el aviso trae los pasos completos (una sesión reanudada no recibe el prompt nuevo)',
+  argv().includes('--resume') && ['ALLOWED', '--padre', 'no crees la sub-issue', 'needs_user'].every((text) => argAfter('-p').includes(text)),
+  argAfter('-p').slice(0, 300),
+)
 await runner.maintain()
 check('5b el mismo motivo no lo despierta dos veces', task().status === 'waiting_cloud', task().status)
 
