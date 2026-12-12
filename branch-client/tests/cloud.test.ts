@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { createAgentRunner } from '../server/agent-runner.ts'
-import { cloudChanges, type CloudSnapshot, viewCloud } from '../server/cloud-watch.ts'
+import { cloudChanges, type CloudSnapshot, failedChecks, stuckReason, viewCloud } from '../server/cloud-watch.ts'
 import { openDatabase } from '../server/db/client.ts'
 import { agentMessages, agents, agentTasks, ingestState, repositories } from '../server/db/schema.ts'
 
@@ -43,6 +43,25 @@ const pull = (number: number, base: string, state: 'OPEN' | 'MERGED' | 'CLOSED',
   const conflict = viewCloud({ issues: [issue(10, [], 'CLOSED')], pulls: [pull(21, 'develop', 'OPEN', { conflict: true })] })
   check('1 conflicto se detecta y no cuenta como en develop', conflict.conflicts.length === 1 && !conflict.landed && conflict.phase.includes('conflicto'))
   check('1 cambios solo desde la segunda lectura', cloudChanges(undefined, working.fingerprint).length === 0 && cloudChanges(working.fingerprint, withPr.fingerprint).length === 2)
+}
+
+// 1b. ia-fix trabado: etiqueta en el PR, intentos agotados o job que ia-fix no toca.
+{
+  const failed = failedChecks([
+    { name: 'phpunit', conclusion: 'FAILURE' },
+    { name: 'CI passed', conclusion: 'FAILURE' },
+    { name: 'composer', conclusion: 'SUCCESS' },
+  ])
+  check('1b failedChecks ignora el agregador', failed.length === 1 && failed[0] === 'phpunit', failed.join(','))
+  const base = { state: 'OPEN' as const, base: 'develop', ci: 'bad' as const }
+  check('1b PR con ia-bloqueado usa el comentario de ia-fix', stuckReason({ ...base, labels: ['ia-bloqueado'], failed: ['phpunit'] }, '🚧 ia-fix descartó el cambio') === '🚧 ia-fix descartó el cambio')
+  check('1b intentos agotados cuentan', !!stuckReason({ ...base, labels: ['ia-fix-3'], failed: ['phpcs'] }))
+  check('1b solo infraestructura cuenta', (stuckReason({ ...base, labels: [], failed: ['composer-lint'] }) ?? '').includes('composer-lint'))
+  check('1b fallo de calidad sin etiqueta: ia-fix aún puede actuar', stuckReason({ ...base, labels: [], failed: ['phpunit'] }) === undefined)
+  check('1b staging no cuenta (es de Andrés)', stuckReason({ ...base, base: 'staging', labels: ['ia-bloqueado'], failed: ['composer-lint'] }) === undefined)
+  check('1b CI verde no cuenta', stuckReason({ ...base, ci: 'ok', labels: ['ia-bloqueado'] }) === undefined)
+  const view = viewCloud({ issues: [issue(10, ['ia-listo'])], pulls: [pull(21, 'develop', 'OPEN', { ci: 'bad', stuck: '🚧 ia-fix descartó el cambio' })] })
+  check('1b la vista lo marca', view.stuck.length === 1 && view.phase.includes('ia-fix no pudo'), view.phase)
 }
 
 // 2. Runner en modo nube con claude falso: no toca el repositorio y espera en la nube.
@@ -121,6 +140,17 @@ check('4 el mismo bloqueo no lo despierta dos veces', task().status === 'waiting
 cloudNow = { issues: [issue(10, [], 'CLOSED')], pulls: [pull(21, 'develop', 'OPEN', { conflict: true })] }
 await runner.maintain()
 check('5 avisa el conflicto', messages().some((body) => body.startsWith('El PR #21') && body.includes('conflicto')) && task().status === 'waiting_cloud')
+
+// 5b. ia-fix trabado: despierta al agente para abrir la sub-issue, una sola vez por el mismo motivo.
+cloudNow = { issues: [issue(10, ['ia-listo'])], pulls: [pull(21, 'develop', 'OPEN', { ci: 'bad', failed: ['phpunit'], stuck: '🚧 ia-fix descartó el cambio: toca módulos o temas que este PR no toca.' })] }
+await runner.maintain()
+check('5b vuelve a la cola', task().status === 'queued' && task().phase === 'ia-fix no pudo corregir el CI: abro sub-issue', `${task().status} ${task().phase}`)
+plan('cloud', 'Creé la sub-issue #12 y dejé la nota en Jira.')
+await runOnce()
+check('5b el aviso llega con la falla', argAfter('-p').includes('IA-FIX-TRABADO') && argAfter('-p').includes('PR #21') && argAfter('-p').includes('fallan: phpunit'), argAfter('-p').slice(0, 300))
+check('5b el prompt explica la sub-issue y la nota', argAfter('--append-system-prompt').includes('IA-FIX-TRABADO') && argAfter('--append-system-prompt').includes('--padre'))
+await runner.maintain()
+check('5b el mismo motivo no lo despierta dos veces', task().status === 'waiting_cloud', task().status)
 
 // 6. Quedó en develop: vuelve a validar en Dev una sola vez.
 cloudNow = { issues: [issue(10, [], 'CLOSED')], pulls: [pull(20, 'feature/PSE-1', 'MERGED'), pull(21, 'develop', 'MERGED'), pull(22, 'staging', 'OPEN')] }

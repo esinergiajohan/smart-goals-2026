@@ -255,6 +255,7 @@ Este portal trabaja por issues en la nube (ia-dev): el análisis del código, la
 5. Código o dependencias: escribe el cuerpo del issue en ${outputDir}/issue.md (evidencia, causa raíz verificada, rutas exactas dentro de ALLOWED, criterios de aceptación medibles, qué no tocar; dependencias solo con composer_request.json) y créalo con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <resumen>" --cuerpo ${outputDir}/issue.md. Si el ticket ya tiene un issue con PR, todo hallazgo o corrección va en una sub-issue con --padre <n>; nunca relances un issue que ya tiene PR. Al crear el issue termina con status "cloud" y en summary el número del issue y qué pediste: Branch Manager vigila GitHub sin IA y te despierta si ia-dev se bloquea o cuando el trabajo quede en develop.
 6. Investigación sin código: no va a ia-dev. El repositorio lo analiza la nube con ${IA_NUBE} preguntar <issue o PR> -C ${repoPath} --file <pedido> --marca <MARCA>; el entorno lo revisas tú. Antes de preguntarle algo al cliente agota lo que está a nuestro alcance; al cliente solo van preguntas puntuales.
 7. Si te despiertan porque ia-dev se bloqueó: verifica con evidencia, escribe la decisión al final del cuerpo del issue (gh issue edit <n> --body-file <archivo>), quita ia-bloqueado y pon ia-dev, y termina otra vez con "cloud". Si la decisión es de Johan o del cliente, termina con needs_user.
+7b. Si te despiertan con IA-FIX-TRABADO (ia-fix descartó su cambio por alcance, no pudo, agotó intentos o no actúa porque el job que falla no es de calidad de código): un PR no se queda quieto por eso y no se lo pasas a Johan. Lee la salida real del job (gh run view <run> --log-failed) y verifica si la falla ya existe en la rama destino sin el PR. Crea una sub-issue con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <corregir la falla>" --cuerpo <archivo> --padre <issue original del ticket>, con la falla exacta, la causa verificada, las rutas que ia-fix quiso tocar o las que hay que tocar, y como criterio de aceptación el job en verde. Una falla de CI deja el PR sin merge, así que esa sub-issue es la prioridad del ticket: no crees otras hasta que se resuelva. Solo si lo que falló no impide el merge, es trabajo para después. Deja una nota interna en Jira, corta y sin mencionar a nadie (--list antes para no duplicar): «Se creó la sub-issue #<n> para <la falla, en pocas palabras>. Bloquea el avance del PR #<m>, así que va primero.» o «Se creó la sub-issue #<n> para <la falla>. Se aborda después.» Termina con "cloud". Si la falla es del PR hacia staging, no crees sub-issue: es de Andrés; dilo en summary.
 8. Si te despiertan porque quedó en develop: valida en Dev solo cuando el despliegue terminó. Si hacen falta comandos en Dev (import de Site Studio, cohesion:rebuild, cim, cr), pídeselos a Johan con needs_user y la lista exacta por sitio, y valida cuando te responda. Toma la evidencia, deja la nota interna en Jira (--list antes para no duplicar) y termina con done; los PR a staging quedan para Andrés si no tenemos permisos.
 9. ${RULES}
 ${ACQUIA_NOTES}
@@ -929,6 +930,7 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
     fingerprint: Record<string, string>
     blocked: string[]
     conflicts: number[]
+    stuck?: string[]
     landedAt?: string
     empty?: number
     wakeups?: number
@@ -987,11 +989,13 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
         say(latest, conflicts.map((pull) => `El PR #${pull.number} (${pull.head} → ${pull.base}) tiene conflicto. Resuélvelo en GitHub: ia-dev no lo arregla solo.`).join('\n'), 'handoff')
       }
       const blockedNow = view.blocked.map((issue) => ({ issue, signature: `${issue.number}:${issue.lastComment ?? ''}` }))
+      const stuckNow = view.stuck.map((pull) => ({ pull, signature: `${pull.number}:${pull.stuck}` }))
       const next: CloudMemo = {
         ...memo,
         fingerprint: view.fingerprint,
         blocked: blockedNow.map((item) => item.signature),
         conflicts: view.conflicts.map((pull) => pull.number),
+        stuck: stuckNow.map((item) => item.signature),
         empty: snapshotNow.issues.length ? 0 : (memo?.empty ?? 0) + 1,
       }
       putState(`cloud:${task.id}`, JSON.stringify(next))
@@ -1008,6 +1012,18 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
           next,
           `ia-dev dejó ${newlyBlocked.map((item) => `#${item.issue.number}`).join(', ')} en ia-bloqueado. Último comentario de #${first.number}: ${first.lastComment ?? '(sin comentario)'}`,
           'ia-dev se bloqueó: lo retomo',
+        )
+        continue
+      }
+      const newlyStuck = stuckNow.filter((item) => !(memo?.stuck ?? []).includes(item.signature))
+      if (newlyStuck.length) {
+        wake(
+          latest,
+          next,
+          `IA-FIX-TRABADO. ${newlyStuck
+            .map(({ pull }) => `PR #${pull.number} (${pull.head} → ${pull.base}) con CI en rojo${pull.failed?.length ? ` (fallan: ${pull.failed.join(', ')})` : ''}: ${pull.stuck}`)
+            .join(' | ')}`,
+          'ia-fix no pudo corregir el CI: abro sub-issue',
         )
         continue
       }

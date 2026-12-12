@@ -16,6 +16,9 @@ export interface CloudPull {
   draft: boolean
   conflict: boolean
   ci: 'ok' | 'bad' | 'pending' | 'none'
+  labels?: string[]
+  failed?: string[]
+  stuck?: string
 }
 
 export interface CloudSnapshot {
@@ -28,6 +31,7 @@ export interface CloudView {
   fingerprint: Record<string, string>
   blocked: CloudIssue[]
   conflicts: CloudPull[]
+  stuck: CloudPull[]
   landed: boolean
 }
 
@@ -36,11 +40,29 @@ const BUSY_LABELS = ['ia-dev', 'ia-cola', 'ia-trabajando']
 const RELEASE_BASES = ['staging', 'master', 'main']
 const OK_CHECKS = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED'])
 const BAD_CHECKS = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
+const IA_FIX_JOBS = /^(sonarqube|phpcs|phpstan.*|phpunit.*|eslint|stylelint|cspell)$/i
+const AGGREGATOR_JOBS = /ci passed/i
 
 interface RawCheck {
+  name?: string | null
+  context?: string | null
   conclusion?: string | null
   state?: string | null
   status?: string | null
+}
+
+export const failedChecks = (checks: RawCheck[] | null | undefined) =>
+  (checks ?? [])
+    .filter((check) => BAD_CHECKS.has((check.conclusion || check.state || check.status || '').toUpperCase()))
+    .map((check) => check.name || check.context || '')
+    .filter((name) => name && !AGGREGATOR_JOBS.test(name))
+
+export const stuckReason = (pull: Pick<CloudPull, 'state' | 'base' | 'ci' | 'labels' | 'failed'>, lastFixComment?: string) => {
+  if (pull.state !== 'OPEN' || RELEASE_BASES.includes(pull.base) || pull.ci !== 'bad') return undefined
+  if (pull.labels?.includes('ia-bloqueado') || pull.labels?.includes('ia-fix-3')) return lastFixComment || 'ia-fix dejó el PR en ia-bloqueado'
+  const failed = pull.failed ?? []
+  if (failed.length && !failed.some((name) => IA_FIX_JOBS.test(name))) return `ia-fix no actúa: solo fallaron jobs que no son de calidad de código (${failed.join(', ')})`
+  return undefined
 }
 
 export const ciOf = (checks: RawCheck[] | null | undefined): CloudPull['ci'] => {
@@ -74,7 +96,7 @@ export const readCloud = async (repoPath: string, key: string): Promise<CloudSna
     }
     issues.push({ number: issue.number, title: issue.title, state: issue.state, labels, ...(lastComment && { lastComment }) })
   }
-  const rawPulls = (await gh(repoPath, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', 'number,title,headRefName,baseRefName,state,isDraft,mergeable,statusCheckRollup'])) as Array<{
+  const rawPulls = (await gh(repoPath, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', 'number,title,headRefName,baseRefName,state,isDraft,mergeable,statusCheckRollup,labels'])) as Array<{
     number: number
     title: string
     headRefName: string
@@ -83,18 +105,35 @@ export const readCloud = async (repoPath: string, key: string): Promise<CloudSna
     isDraft: boolean
     mergeable?: string
     statusCheckRollup?: RawCheck[]
+    labels?: Array<{ name: string }>
   }>
-  const pulls = rawPulls
-    .filter((pull) => pull.headRefName.toUpperCase().includes(key) || pull.title.toUpperCase().includes(key))
-    .map((pull) => ({
-      number: pull.number,
-      head: pull.headRefName,
-      base: pull.baseRefName,
-      state: pull.state,
-      draft: pull.isDraft,
-      conflict: pull.state === 'OPEN' && pull.mergeable === 'CONFLICTING',
-      ci: ciOf(pull.statusCheckRollup),
-    }))
+  const pulls: CloudPull[] = []
+  for (const raw of rawPulls.filter((pull) => pull.headRefName.toUpperCase().includes(key) || pull.title.toUpperCase().includes(key))) {
+    const pull: CloudPull = {
+      number: raw.number,
+      head: raw.headRefName,
+      base: raw.baseRefName,
+      state: raw.state,
+      draft: raw.isDraft,
+      conflict: raw.state === 'OPEN' && raw.mergeable === 'CONFLICTING',
+      ci: ciOf(raw.statusCheckRollup),
+      labels: (raw.labels ?? []).map((label) => label.name),
+      failed: failedChecks(raw.statusCheckRollup),
+    }
+    let lastFixComment: string | undefined
+    if (stuckReason(pull) && (pull.labels!.includes('ia-bloqueado') || pull.labels!.includes('ia-fix-3'))) {
+      const view = (await gh(repoPath, ['pr', 'view', String(pull.number), '--json', 'comments'])) as { comments?: Array<{ body: string }> }
+      lastFixComment = view.comments
+        ?.filter((comment) => /ia-fix/.test(comment.body) && /^\s*🚧/u.test(comment.body))
+        .at(-1)
+        ?.body.replace(/<!--.*?-->/gs, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 600)
+    }
+    const stuck = stuckReason(pull, lastFixComment)
+    pulls.push(stuck ? { ...pull, stuck } : pull)
+  }
   return { issues, pulls }
 }
 
@@ -114,7 +153,7 @@ const issueText = (issue: CloudIssue) => {
 const pullText = (pull: CloudPull) => {
   if (pull.state === 'MERGED') return `PR #${pull.number} → ${pull.base} mergeado`
   if (pull.state === 'CLOSED') return `PR #${pull.number} → ${pull.base} cerrado`
-  const extra = pull.conflict ? ' · conflicto' : RELEASE_BASES.includes(pull.base) ? ' · espera revisión' : ''
+  const extra = pull.conflict ? ' · conflicto' : pull.stuck ? ' · ia-fix no pudo' : RELEASE_BASES.includes(pull.base) ? ' · espera revisión' : ''
   return `PR #${pull.number} → ${pull.base}${pull.draft ? ' (borrador)' : ''}: ${CI_TEXT[pull.ci]}${extra}`
 }
 
@@ -145,7 +184,7 @@ export const viewCloud = (snapshot: CloudSnapshot): CloudView => {
       : snapshot.issues.length
         ? 'Issues cerrados, sin PR abiertos'
         : 'Sin issues en GitHub'
-  return { phase, fingerprint, blocked, conflicts: snapshot.pulls.filter((pull) => pull.conflict), landed }
+  return { phase, fingerprint, blocked, conflicts: snapshot.pulls.filter((pull) => pull.conflict), stuck: snapshot.pulls.filter((pull) => pull.stuck), landed }
 }
 
 export const cloudChanges = (before: Record<string, string> | undefined, after: Record<string, string>) =>
