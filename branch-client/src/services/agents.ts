@@ -11,7 +11,7 @@ export const fetchAgents = (signal?: AbortSignal) => apiRequest<AgentsOverview>(
 export const addTask = (task: { title: string; ticketKey?: string; repositoryId?: number; priority?: number; kind?: AgentTaskKind }) =>
   send('/tasks', 'POST', task)
 
-export const actOnTask = (id: number, action: 'cancel' | 'take' | 'complete' | 'resume' | 'unapprove') =>
+export const actOnTask = (id: number, action: 'cancel' | 'take' | 'complete' | 'resume' | 'unapprove' | 'refresh') =>
   send(`/tasks/${id}`, 'PATCH', { action })
 
 export const sendMessage = (body: string, taskId?: number) => send('/messages', 'POST', { body, taskId })

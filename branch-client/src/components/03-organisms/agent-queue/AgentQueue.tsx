@@ -21,7 +21,7 @@ interface AgentQueueProps {
   overview: AgentsOverview
   agentsById: Map<number, Agent>
   onAdd: (task: { title: string; ticketKey?: string; repositoryId?: number; priority: number }) => Promise<boolean>
-  onAction: (taskId: number, action: 'cancel' | 'take' | 'resume' | 'unapprove') => void
+  onAction: (taskId: number, action: 'cancel' | 'take' | 'resume' | 'unapprove' | 'complete' | 'refresh') => void
   onApprove: (taskIds: number[]) => Promise<boolean>
   onHold: (repositoryId: number, held: boolean) => void
   onPaste: (ticket: string, repositoryId?: number, urgent?: boolean) => Promise<boolean>
@@ -41,6 +41,7 @@ export function AgentQueue({ overview, agentsById, onAdd, onAction, onApprove, o
   const selected = proposed.filter((task) => picked.has(task.id)).map((task) => task.id)
   const queued = overview.tasks.filter((task) => task.status === 'queued').sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   const active = overview.tasks.filter((task) => task.status === 'running' || task.status === 'waiting_user')
+  const inCloud = overview.tasks.filter((task) => task.status === 'waiting_cloud')
   const recent = overview.tasks.filter((task) => ['done', 'failed', 'handed_off'].includes(task.status)).slice(-8).reverse()
   const held = new Set(overview.holds.map((hold) => hold.repositoryId))
 
@@ -159,6 +160,25 @@ export function AgentQueue({ overview, agentsById, onAdd, onAction, onApprove, o
         <h3>En curso ({active.length})</h3>
         <ul className="agent-queue__list">{active.map((task) => row(task, false))}</ul>
         {active.length === 0 && <p className="agent-queue__empty">Ningún agente está trabajando ahora.</p>}
+
+        <h3>En la nube ({inCloud.length})</h3>
+        <p className="agent-queue__meta">ia-dev trabaja en GitHub con la API de esinergia. Los reviso sin IA cada 5 min y el agente vuelve solo si ia-dev se bloquea o cuando quede en develop.</p>
+        <ul className="agent-queue__list">
+          {inCloud.map((task) => (
+            <li key={task.id} className="agent-queue__item">
+              <div>
+                <p className="agent-queue__title">{task.ticketKey && <strong>{task.ticketKey}</strong>} {task.title}</p>
+                <p className="agent-queue__meta">{task.portal ?? 'sin portal'} · {task.phase ?? 'En la nube'}</p>
+              </div>
+              <div className="agent-queue__actions">
+                <Button variant="ghost" onClick={() => onAction(task.id, 'refresh')}>Revisar ahora</Button>
+                <Button variant="ghost" onClick={() => onAction(task.id, 'take')}>Lo tomo yo</Button>
+                <Button variant="ghost" onClick={() => onAction(task.id, 'complete')}>Terminar</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        {inCloud.length === 0 && <p className="agent-queue__empty">Nada en la nube ahora.</p>}
 
         <h3>En cola ({queued.length})</h3>
         <ul className="agent-queue__list">{queued.map((task) => row(task, true))}</ul>

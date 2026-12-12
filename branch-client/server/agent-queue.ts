@@ -16,12 +16,13 @@ export interface NewTask {
   phase?: string | null
 }
 
-const OPEN_STATUSES = ['proposed', 'queued', 'running', 'waiting_user', 'handed_off'] as const
+const OPEN_STATUSES = ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud', 'handed_off'] as const
 const OPEN_LABEL: Record<(typeof OPEN_STATUSES)[number], string> = {
   proposed: 'por aprobar',
   queued: 'en cola',
   running: 'en curso',
   waiting_user: 'esperándote',
+  waiting_cloud: 'en la nube',
   handed_off: 'la tomaste tú',
 }
 
@@ -80,4 +81,4 @@ export const approveTasks = (db: Db, ids: number[]) => {
 }
 
 export const hasOpenTask = (db: Db, ticketKey: string) =>
-  db.select().from(agentTasks).where(eq(agentTasks.ticketKey, ticketKey)).all().some((row) => ['proposed', 'queued', 'running', 'waiting_user'].includes(row.status))
+  db.select().from(agentTasks).where(eq(agentTasks.ticketKey, ticketKey)).all().some((row) => ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud'].includes(row.status))

@@ -11,6 +11,7 @@ const TASK_STATUS = {
   queued: 'En cola',
   running: 'En curso',
   waiting_user: 'Esperándote',
+  waiting_cloud: 'En la nube',
   handed_off: 'La tomaste tú',
   done: 'Terminada',
   failed: 'Falló',

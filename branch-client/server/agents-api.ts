@@ -233,7 +233,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
           .all()
           .map(({ slaText, application, ...row }) => {
             const pref = prefs.get(row.ticketKey)
-            const open = decorated.find((task) => task.ticketKey === row.ticketKey && ['proposed', 'queued', 'running', 'waiting_user'].includes(task.status))
+            const open = decorated.find((task) => task.ticketKey === row.ticketKey && ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud'].includes(task.status))
             const suggested = cards.get(row.ticketKey) ?? (application ? byApplication.get(application) : undefined)
             return {
               ...row,
@@ -288,15 +288,16 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
       db.update(agentTasks).set({ status, finishedAt: nowIso() }).where(eq(agentTasks.id, task.id)).run()
     }
 
-    if (action === 'cancel' && ['proposed', 'queued', 'running', 'waiting_user'].includes(task.status)) return finish('cancelled')
-    if (action === 'take' && ['proposed', 'queued', 'running', 'waiting_user'].includes(task.status)) {
+    if (action === 'cancel' && ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud'].includes(task.status)) return finish('cancelled')
+    if (action === 'take' && ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud'].includes(task.status)) {
       finish('handed_off')
       return say({ role: 'system', kind: 'handoff', taskId: task.id, agentId: task.agentId, body: 'Johan tomó la tarea.' })
     }
-    if (action === 'complete' && ['running', 'waiting_user', 'handed_off'].includes(task.status)) {
+    if (action === 'complete' && ['running', 'waiting_user', 'waiting_cloud', 'handed_off'].includes(task.status)) {
       finish('done')
       return awardTaskXp(db, task)
     }
+    if (action === 'refresh' && task.status === 'waiting_cloud') return runner.refreshCloud(task.id)
     if (action === 'unapprove' && task.status === 'queued') {
       return db.update(agentTasks).set({ status: 'proposed', phase: 'Devuelto a por aprobar' }).where(eq(agentTasks.id, task.id)).run()
     }

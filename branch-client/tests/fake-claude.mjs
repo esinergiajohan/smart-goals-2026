@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{}')
+if (plan.argvFile) writeFileSync(plan.argvFile, JSON.stringify(process.argv.slice(2)))
 for (const { path, content } of plan.writes ?? []) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, content)
