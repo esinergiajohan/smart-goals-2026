@@ -36,7 +36,8 @@ export function AgentDetail({ agent, task, messages, agentsById, onAction, onSen
   const unread = messages.some((message) => message.unread)
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' })
+    const log = endRef.current?.parentElement
+    if (log) log.scrollTop = log.scrollHeight
   }, [messages.length, agent?.id])
 
   if (!agent) return <section className="agent-detail agent-detail--empty">Selecciona un agente en la oficina o en la lista del equipo.</section>

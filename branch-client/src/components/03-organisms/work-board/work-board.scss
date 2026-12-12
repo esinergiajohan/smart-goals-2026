@@ -1,0 +1,197 @@
+@use '../../00-base' as *;
+
+.work-board {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  margin-bottom: $space-6;
+
+  &__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+
+    h2 {
+      font-size: $font-size-lg;
+    }
+  }
+
+  &__add {
+    display: flex;
+    flex: 0 1 28rem;
+    gap: $space-2;
+
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  &__lanes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: $space-3;
+    align-items: start;
+
+    @media (max-width: 80rem) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (max-width: 40rem) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  &__lane {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    min-width: 0;
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    background: $color-surface;
+
+    &--proposed {
+      border-color: $color-amber-500;
+    }
+  }
+
+  &__lane-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    min-height: 2.25rem;
+
+    h3 {
+      display: inline-flex;
+      align-items: center;
+      gap: $space-2;
+      font-size: $font-size-md;
+
+      span {
+        padding: 0 $space-2;
+        border-radius: $radius-pill;
+        background: $color-surface-raised;
+        color: $color-text-muted;
+        font-size: $font-size-xs;
+      }
+    }
+  }
+
+  &__bulk {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    font-size: $font-size-xs;
+
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: $space-1;
+      color: $color-text-muted;
+      cursor: pointer;
+    }
+
+    .button {
+      padding: $space-1 $space-2;
+      font-size: $font-size-xs;
+    }
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    max-height: 32rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    padding: $space-2 $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-bg;
+
+    &--picked {
+      border-color: $color-amber-500;
+    }
+
+    &--needs-you {
+      border-color: $color-amber-400;
+      background: $color-amber-950;
+    }
+  }
+
+  &__pick {
+    display: flex;
+    align-items: flex-start;
+    gap: $space-2;
+    min-width: 0;
+    cursor: pointer;
+
+    input {
+      flex: none;
+      margin-top: 0.2rem;
+      accent-color: $color-amber-500;
+    }
+  }
+
+  &__title {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    font-size: $font-size-sm;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  &__meta,
+  &__empty {
+    color: $color-text-subtle;
+    font-size: $font-size-xs;
+    overflow-wrap: anywhere;
+  }
+
+  &__warning {
+    color: $color-amber-300;
+    font-size: $font-size-xs;
+  }
+
+  &__badge {
+    color: $color-amber-300;
+  }
+
+  &__portal {
+    max-width: 100%;
+    padding: 0 $space-1;
+    border: 1px solid $color-amber-500;
+    border-radius: $radius-sm;
+    background: $color-bg;
+    color: $color-text;
+    font-size: $font-size-xs;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-1;
+
+    .button {
+      padding: $space-1 $space-2;
+      font-size: $font-size-xs;
+    }
+  }
+}

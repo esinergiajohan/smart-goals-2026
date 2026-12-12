@@ -14,6 +14,7 @@ import { EstimatorBoard } from '../../03-organisms/estimator-board/EstimatorBoar
 import { TicketWatch } from '../../03-organisms/ticket-watch/TicketWatch.tsx'
 import { TicketIntake } from '../../03-organisms/ticket-intake/TicketIntake.tsx'
 import { ReleaseBoard } from '../../03-organisms/release-board/ReleaseBoard.tsx'
+import { WorkBoard } from '../../03-organisms/work-board/WorkBoard.tsx'
 import './agents.scss'
 
 type Tab = 'watch' | 'estimates' | 'intake' | 'queue' | 'alerts' | 'release' | 'messages'
@@ -59,7 +60,7 @@ export function AgentsPage() {
     { id: 'watch', label: 'Todero', count: overview?.watch.filter((item) => item.state === 'unclear' || item.needsYou).length },
     { id: 'estimates', label: 'Estimator', count: (overview?.estimates.filter((item) => !item.done && item.state === 'active').length ?? 0) + (overview?.estimator.estimating.length ?? 0) },
     { id: 'intake', label: 'Recepción', count: overview?.intake.filter((item) => item.stage === 'pending').length },
-    { id: 'queue', label: 'Cola', count: overview?.tasks.filter((item) => item.status === 'proposed').length },
+    { id: 'queue', label: 'Recientes y portales' },
     { id: 'alerts', label: 'Avisos', count: alerts.filter((message) => message.unread).length },
     { id: 'release', label: 'Producción', count: overview?.approvals.filter((item) => item.stage === 'awaiting_client').length },
     { id: 'messages', label: 'Mensajes al cliente' },
@@ -89,6 +90,18 @@ export function AgentsPage() {
       </header>
 
       {overview && <IngestBar status={overview.ingest} onToggle={(enabled) => run(() => api.setIngestEnabled(enabled))} onAutorun={(enabled) => run(() => api.setAutorun(enabled))} onRun={() => run(api.runIngest)} todero={overview.todero} onTodero={() => run(api.runTodero)} />}
+
+      {overview && (
+        <WorkBoard
+          overview={overview}
+          agentsById={agentsById}
+          onApprove={(ids) => run(() => api.approveTasks(ids))}
+          onAction={(id, action) => run(() => api.actOnTask(id, action))}
+          onPortal={(id, repositoryId) => run(() => api.setTaskPortal(id, repositoryId))}
+          onPaste={(tickets) => run(() => api.addTicketByLink(tickets))}
+          onSelectAgent={setSelectedId}
+        />
+      )}
 
       {error && <p className="agents-page__error" role="alert">{error}</p>}
       {!overview && !error && <p className="agents-page__loading">Cargando agentes…</p>}
@@ -136,13 +149,9 @@ export function AgentsPage() {
               {tab === 'queue' && (
                 <AgentQueue
                   overview={overview}
-                  agentsById={agentsById}
                   onAdd={(input) => run(() => api.addTask(input))}
                   onAction={(id, action) => run(() => api.actOnTask(id, action))}
-                  onApprove={(ids) => run(() => api.approveTasks(ids))}
                   onHold={(id, held) => run(() => api.setPortalHold(id, held))}
-                  onPaste={(ticket, repositoryId, urgent) => run(() => api.addTicketByLink(ticket, repositoryId, urgent))}
-                  onPortal={(id, repositoryId) => run(() => api.setTaskPortal(id, repositoryId))}
                 />
               )}
               {tab === 'alerts' && (
