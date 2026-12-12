@@ -59,7 +59,7 @@ export function AgentsPage() {
     { id: 'watch', label: 'Todero', count: overview?.watch.filter((item) => item.state === 'unclear' || item.needsYou).length },
     { id: 'estimates', label: 'Estimator', count: (overview?.estimates.filter((item) => !item.done && item.state === 'active').length ?? 0) + (overview?.estimator.estimating.length ?? 0) },
     { id: 'intake', label: 'Recepción', count: overview?.intake.filter((item) => item.stage === 'pending').length },
-    { id: 'queue', label: 'Cola', count: overview?.tasks.filter((item) => item.status === 'queued').length },
+    { id: 'queue', label: 'Cola', count: overview?.tasks.filter((item) => item.status === 'proposed').length },
     { id: 'alerts', label: 'Avisos', count: alerts.filter((message) => message.unread).length },
     { id: 'release', label: 'Producción', count: overview?.approvals.filter((item) => item.stage === 'awaiting_client').length },
     { id: 'messages', label: 'Mensajes al cliente' },
@@ -139,14 +139,15 @@ export function AgentsPage() {
                   agentsById={agentsById}
                   onAdd={(input) => run(() => api.addTask(input))}
                   onAction={(id, action) => run(() => api.actOnTask(id, action))}
+                  onApprove={(ids) => run(() => api.approveTasks(ids))}
                   onHold={(id, held) => run(() => api.setPortalHold(id, held))}
                   onPaste={(ticket, repositoryId, urgent) => run(() => api.addTicketByLink(ticket, repositoryId, urgent))}
                   onPortal={(id, repositoryId) => run(() => api.setTaskPortal(id, repositoryId))}
                 />
               )}
               {tab === 'alerts' && (
-                <section className="agents-page__alerts" aria-label="Avisos de Slack">
-                  {alerts.length === 0 && <p className="agents-page__loading">Sin avisos. Aquí llegan las menciones que no son de código: seguimientos de cliente y menciones informativas.</p>}
+                <section className="agents-page__alerts" aria-label="Avisos">
+                  {alerts.length === 0 && <p className="agents-page__loading">Sin avisos. Aquí llegan los tickets nuevos por aprobar y lo que los agentes necesitan contarte.</p>}
                   <ul>
                     {alerts.map((message) => (
                       <li key={message.id} className={classNames('agents-page__alert-item', message.unread && 'agents-page__alert-item--unread')}>{message.body}</li>

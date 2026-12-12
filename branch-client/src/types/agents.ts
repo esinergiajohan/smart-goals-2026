@@ -2,7 +2,7 @@ export type AgentKind = 'lead' | 'specialist' | 'ops'
 export type AgentStatus = 'idle' | 'working' | 'waiting_user'
 export type AgentTaskSource = 'jira' | 'slack' | 'manual' | 'demo'
 export type AgentTaskKind = 'code' | 'client_followup' | 'sla_config'
-export type AgentTaskStatus = 'queued' | 'running' | 'waiting_user' | 'handed_off' | 'done' | 'failed' | 'cancelled'
+export type AgentTaskStatus = 'proposed' | 'queued' | 'running' | 'waiting_user' | 'handed_off' | 'done' | 'failed' | 'cancelled'
 export type AgentMessageRole = 'agent' | 'user' | 'system'
 export type AgentMessageKind = 'text' | 'handoff' | 'approval'
 export type TemplateStage =
@@ -172,10 +172,7 @@ export interface IngestStatus {
   withinWorkingHours: boolean
   lastRunAt?: string
   lastError?: string
-  lastCostUsd?: number
   lastJiraCount?: number
-  lastSlackCount?: number
-  totalCostUsd: number
 }
 
 export interface EstimateBlock {

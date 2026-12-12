@@ -11,7 +11,7 @@ export const fetchAgents = (signal?: AbortSignal) => apiRequest<AgentsOverview>(
 export const addTask = (task: { title: string; ticketKey?: string; repositoryId?: number; priority?: number; kind?: AgentTaskKind }) =>
   send('/tasks', 'POST', task)
 
-export const actOnTask = (id: number, action: 'cancel' | 'take' | 'complete' | 'resume') =>
+export const actOnTask = (id: number, action: 'cancel' | 'take' | 'complete' | 'resume' | 'unapprove') =>
   send(`/tasks/${id}`, 'PATCH', { action })
 
 export const sendMessage = (body: string, taskId?: number) => send('/messages', 'POST', { body, taskId })
@@ -47,6 +47,8 @@ export const setAutorun = (enabled: boolean) => send('/runner/enabled', 'PUT', {
 
 export const addTicketByLink = (ticket: string, repositoryId?: number, urgent?: boolean) =>
   send('/ingest/ticket', 'POST', { ticket, repositoryId, urgent })
+
+export const approveTasks = (ids: number[]) => send('/tasks/approve', 'POST', { ids })
 
 export const setTaskPortal = (id: number, repositoryId: number) => send(`/tasks/${id}`, 'PATCH', { action: 'set_portal', repositoryId })
 

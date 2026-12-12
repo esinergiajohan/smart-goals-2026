@@ -818,7 +818,7 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
       .select()
       .from(agentTasks)
       .all()
-      .filter((row) => row.status === 'queued' && !row.repositoryId && row.ticketKey)
+      .filter((row) => (row.status === 'queued' || row.status === 'proposed') && !row.repositoryId && row.ticketKey)
     if (!pending.length) return
     const byApplication = new Map(db.select().from(portalTicketConfig).all().map((row) => [row.application, row.repositoryId]))
     for (const task of pending) {
@@ -843,7 +843,7 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
         continue
       }
       const latest = current(task.id)
-      if (!latest || latest.status !== 'queued' || latest.repositoryId) continue
+      if (!latest || (latest.status !== 'queued' && latest.status !== 'proposed') || latest.repositoryId) continue
       update(task.id, { repositoryId })
       const portal = db.select().from(repositories).where(eq(repositories.id, repositoryId)).get()?.name ?? `#${repositoryId}`
       say(task, card ? `Asigné ${key} al portal ${portal}, el de su card.` : `Asigné ${key} al portal ${portal} según el campo Aplicación de Jira («${application}»).`)

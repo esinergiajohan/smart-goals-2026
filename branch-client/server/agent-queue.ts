@@ -12,9 +12,18 @@ export interface NewTask {
   repositoryId?: number | null
   priority?: number
   createdAt?: string
+  status?: 'proposed' | 'queued'
+  phase?: string | null
 }
 
-const OPEN_STATUSES = ['queued', 'running', 'waiting_user', 'handed_off'] as const
+const OPEN_STATUSES = ['proposed', 'queued', 'running', 'waiting_user', 'handed_off'] as const
+const OPEN_LABEL: Record<(typeof OPEN_STATUSES)[number], string> = {
+  proposed: 'por aprobar',
+  queued: 'en cola',
+  running: 'en curso',
+  waiting_user: 'esperándote',
+  handed_off: 'la tomaste tú',
+}
 
 export const enqueueTask = (db: Db, task: NewTask, options: { ignoreHistory?: boolean } = {}) => {
   const repeated = db.select().from(agentTasks).where(eq(agentTasks.sourceRef, task.sourceRef)).all()
@@ -27,7 +36,7 @@ export const enqueueTask = (db: Db, task: NewTask, options: { ignoreHistory?: bo
       .where(eq(agentTasks.ticketKey, task.ticketKey))
       .all()
       .find((row) => (OPEN_STATUSES as readonly string[]).includes(row.status))
-    if (open) return { created: false as const, reason: `${task.ticketKey} ya tiene una tarea abierta.` }
+    if (open) return { created: false as const, reason: `${task.ticketKey} ya tiene una tarea abierta (${OPEN_LABEL[open.status as keyof typeof OPEN_LABEL]}).` }
   }
 
   const repositoryId =
@@ -45,7 +54,8 @@ export const enqueueTask = (db: Db, task: NewTask, options: { ignoreHistory?: bo
       ticketKey: task.ticketKey ?? null,
       repositoryId,
       priority: task.priority ?? 0,
-      status: 'queued',
+      status: task.status ?? 'queued',
+      phase: task.phase ?? null,
       collaborators: [],
       createdAt: task.createdAt ?? new Date().toISOString(),
     })
@@ -54,6 +64,20 @@ export const enqueueTask = (db: Db, task: NewTask, options: { ignoreHistory?: bo
   return { created: true as const, id: row.id }
 }
 
-export const hasOpenTask = (db: Db, ticketKey: string) =>
-  db.select().from(agentTasks).where(eq(agentTasks.ticketKey, ticketKey)).all().some((row) => row.status === 'queued' || row.status === 'running' || row.status === 'waiting_user')
+export const approveTasks = (db: Db, ids: number[]) => {
+  const base = Date.now()
+  const approved: Array<typeof agentTasks.$inferSelect> = []
+  const skipped: string[] = []
+  ;[...new Set(ids)].forEach((id, index) => {
+    const row = db.select().from(agentTasks).where(eq(agentTasks.id, id)).get()
+    if (!row) return void skipped.push(`#${id}: no existe`)
+    if (row.status !== 'proposed') return void skipped.push(`${row.ticketKey ?? `#${id}`}: no está por aprobar`)
+    const values = { status: 'queued' as const, phase: null, error: null, createdAt: new Date(base + index).toISOString() }
+    db.update(agentTasks).set(values).where(eq(agentTasks.id, id)).run()
+    approved.push({ ...row, ...values })
+  })
+  return { approved, skipped }
+}
 
+export const hasOpenTask = (db: Db, ticketKey: string) =>
+  db.select().from(agentTasks).where(eq(agentTasks.ticketKey, ticketKey)).all().some((row) => ['proposed', 'queued', 'running', 'waiting_user'].includes(row.status))

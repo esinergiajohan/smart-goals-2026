@@ -30,8 +30,9 @@ const MAX_RESULTS = 10
 const ACTIVE_MAX_RESULTS = 100
 const ACTIVE_JQL =
   'assignee = currentUser() AND status in ("Abierto", "Abierta", "Reabierto", "Reabierta", "En curso", "Bloqueado", "Blocked") ORDER BY updated DESC'
-const NEW_WORK_JQL =
-  'assignee = currentUser() AND status in ("Abierto", "Abierta", "Reabierto", "Reabierta") ORDER BY created ASC'
+const OPEN_STATUS_JQL = 'status in ("Abierto", "Abierta", "Reabierto", "Reabierta")'
+const newWorkJql = (sinceMinutes: number) =>
+  `assignee = currentUser() AND statusCategory != Done AND (${OPEN_STATUS_JQL} OR created >= -${sinceMinutes}m OR assignee CHANGED TO currentUser() AFTER -${sinceMinutes}m) ORDER BY created ASC`
 const COMMENT_CONCURRENCY = 8
 const COMMENT_EXCERPT_LENGTH = 200
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/i
@@ -380,19 +381,43 @@ export const createJiraRoutes = (env: JiraEnv): Record<string, (req: IncomingMes
   [COMMENT_ROUTE]: createCommentHandler(env),
 })
 
-export const fetchNewAssignedIssues = async (env: JiraEnv) => {
+export const fetchNewAssignedIssues = async (env: JiraEnv, sinceMinutes: number) => {
   const context = createJiraContext(env)
   if (!context) throw new Error(MISSING_ENV)
 
   const response = await fetch(`${context.baseUrl}/rest/api/3/search/jql`, {
     method: 'POST',
     headers: { ...context.headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jql: NEW_WORK_JQL, fields: ['summary', 'status', 'project'], maxResults: ACTIVE_MAX_RESULTS }),
+    body: JSON.stringify({ jql: newWorkJql(Math.max(1, Math.ceil(sinceMinutes))), fields: ['summary', 'status', 'project', 'created', 'updated'], maxResults: ACTIVE_MAX_RESULTS }),
   })
   if (!response.ok) throw new JiraHttpError(response.status)
 
   const page = (await response.json()) as { issues: JiraIssue[] }
-  return page.issues.map(({ key, fields }) => ({ key, summary: fields.summary, status: fields.status?.name ?? '' }))
+  return page.issues.map(({ key, fields }) => ({
+    key,
+    summary: fields.summary,
+    status: fields.status?.name ?? '',
+    created: fields.created,
+    updated: fields.updated,
+  }))
+}
+
+export const fetchIssueTriage = async (env: JiraEnv, key: string) => {
+  const context = createJiraContext(env)
+  if (!context) throw new Error(MISSING_ENV)
+  const [issue, me] = await Promise.all([
+    jiraGet<{ fields: { summary: string; status?: { name: string }; assignee?: { accountId: string; displayName?: string } | null } }>(
+      context,
+      `/rest/api/3/issue/${key}?fields=summary,status,assignee`,
+    ),
+    jiraGet<{ accountId: string }>(context, '/rest/api/3/myself'),
+  ])
+  return {
+    summary: issue.fields.summary,
+    status: issue.fields.status?.name ?? '',
+    assignee: issue.fields.assignee?.displayName ?? null,
+    assignedToMe: issue.fields.assignee?.accountId === me.accountId,
+  }
 }
 
 export const fetchIssueStatus = async (env: JiraEnv, key: string) => {

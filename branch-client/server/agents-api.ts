@@ -19,14 +19,14 @@ import { seedAgentDefaults } from './agents-seed.ts'
 import type { Db } from './db/client.ts'
 import { agentMessages, agents, agentTasks, messageTemplates, portalHolds, portalTicketConfig, releaseApprovals, repositories, ticketIntake, tickets, ticketWatch, ticketWatchPrefs } from './db/schema.ts'
 import { HttpError, readJson, sendJson } from './http.ts'
-import { enqueueTask } from './agent-queue.ts'
+import { approveTasks, enqueueTask } from './agent-queue.ts'
 import { createEstimator, parseEstimateInput } from './estimator.ts'
 import type { AgentRunner } from './agent-runner.ts'
 import { awardTaskXp } from './agent-xp.ts'
-import { fetchIssueContext, ISSUE_KEY, type JiraEnv } from './jira-api.ts'
+import { fetchIssueTriage, ISSUE_KEY, type JiraEnv } from './jira-api.ts'
 import type { IngestRunner } from './ingest-runner.ts'
 import type { ToderoRunner } from './todero-runner.ts'
-import { applyIntake, ensureIntake, fetchConfigOptions, IntakeError, seedPortalConfigs } from './ticket-intake.ts'
+import { applyIntake, ensureIntake, fetchConfigOptions, IntakeError, receiveAutomatically, seedPortalConfigs } from './ticket-intake.ts'
 
 export const AGENTS_ROUTE = '/api/agents'
 
@@ -36,6 +36,8 @@ const MESSAGE_LIMIT = 300
 const TASK_KINDS: AgentTaskKind[] = ['code', 'client_followup', 'sla_config']
 const STAGES: ApprovalStage[] = ['awaiting_client', 'approved_for_prod', 'blocked']
 const DEMO_PREFIX = 'DEMO-'
+const MAX_PASTED_KEYS = 20
+const TICKET_KEYS = /[A-Z][A-Z0-9_]+-\d+/gi
 const ESTIMATOR_SYNC_MS = 3 * 60 * 60_000
 
 type TaskRow = typeof agentTasks.$inferSelect
@@ -231,7 +233,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
           .all()
           .map(({ slaText, application, ...row }) => {
             const pref = prefs.get(row.ticketKey)
-            const open = decorated.find((task) => task.ticketKey === row.ticketKey && ['queued', 'running', 'waiting_user'].includes(task.status))
+            const open = decorated.find((task) => task.ticketKey === row.ticketKey && ['proposed', 'queued', 'running', 'waiting_user'].includes(task.status))
             const suggested = cards.get(row.ticketKey) ?? (application ? byApplication.get(application) : undefined)
             return {
               ...row,
@@ -286,14 +288,17 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
       db.update(agentTasks).set({ status, finishedAt: nowIso() }).where(eq(agentTasks.id, task.id)).run()
     }
 
-    if (action === 'cancel' && ['queued', 'running', 'waiting_user'].includes(task.status)) return finish('cancelled')
-    if (action === 'take' && ['queued', 'running', 'waiting_user'].includes(task.status)) {
+    if (action === 'cancel' && ['proposed', 'queued', 'running', 'waiting_user'].includes(task.status)) return finish('cancelled')
+    if (action === 'take' && ['proposed', 'queued', 'running', 'waiting_user'].includes(task.status)) {
       finish('handed_off')
       return say({ role: 'system', kind: 'handoff', taskId: task.id, agentId: task.agentId, body: 'Johan tomó la tarea.' })
     }
     if (action === 'complete' && ['running', 'waiting_user', 'handed_off'].includes(task.status)) {
       finish('done')
       return awardTaskXp(db, task)
+    }
+    if (action === 'unapprove' && task.status === 'queued') {
+      return db.update(agentTasks).set({ status: 'proposed', phase: 'Devuelto a por aprobar' }).where(eq(agentTasks.id, task.id)).run()
     }
     if (action === 'resume' && (task.status === 'waiting_user' || task.status === 'failed')) {
       return db.update(agentTasks).set({ status: 'queued', agentId: null, startedAt: null, error: null }).where(eq(agentTasks.id, task.id)).run()
@@ -319,6 +324,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
     insert({ title: 'Ajuste del menú principal', status: 'queued', ticketKey: `${DEMO_PREFIX}4`, repositoryId: demoPortal(0), source: 'slack', createdAt: ago(9) })
     insert({ title: 'Alerta SLA: actualizar texto legal', status: 'queued', ticketKey: `${DEMO_PREFIX}5`, repositoryId: demoPortal(3), priority: 2, createdAt: ago(4) })
     insert({ title: 'Responder al cliente sobre cambio de medidas', status: 'queued', ticketKey: `${DEMO_PREFIX}6`, kind: 'client_followup', source: 'slack', createdAt: ago(2) })
+    insert({ title: 'Ajuste del formulario de contacto', status: 'proposed', ticketKey: `${DEMO_PREFIX}9`, repositoryId: demoPortal(1), source: 'jira', phase: 'Nuevo en Jira · Abierto', createdAt: ago(1) })
 
     say({ role: 'agent', taskId: first.id, agentId: arriero.id, body: 'Encontré la causa en el componente del banner. Ya voy con el ajuste; en cuanto pase pruebas locales te aviso.' })
     say({ role: 'agent', taskId: waiting.id, agentId: capataz.id, kind: 'handoff', body: 'La landing pide un QR distinto al del ticket. ¿Uso el QR del adjunto de Slack o espero la confirmación del cliente?' })
@@ -514,18 +520,54 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
 
     if (rest === 'ingest/ticket' && method === 'POST') {
       const body = await parseBody(req)
-      const key = parseText(body.ticket, 'ticket', 500).match(/[A-Z][A-Z0-9_]+-\d+/i)?.[0].toUpperCase()
-      if (!key) invalid('ticket')
-      const info = await fetchIssueContext(jiraEnv, key as string).catch((error: unknown) => {
-        throw new HttpError(502, error instanceof Error ? error.message : 'No se pudo leer el ticket en Jira.')
-      })
-      const result = enqueueTask(
-        db,
-        { source: 'manual', sourceRef: `manual:${key}:${Date.now()}`, kind: 'code', title: info.summary, ticketKey: key, repositoryId: parseRepository(body.repositoryId), priority: body.urgent === true ? 1 : 0 },
-        { ignoreHistory: true },
-      )
-      ensureIntake(db, { ticketKey: key as string, summary: info.summary, source: 'manual', repositoryId: parseRepository(body.repositoryId) })
-      if (!result.created) throw new HttpError(409, result.reason)
+      const keys = [...new Set((parseText(body.ticket, 'ticket', 2000).match(TICKET_KEYS) ?? []).map((key) => key.toUpperCase()))]
+      if (!keys.length || keys.length > MAX_PASTED_KEYS) invalid('ticket')
+      const repositoryId = parseRepository(body.repositoryId)
+      const skipped: string[] = []
+      for (const key of keys) {
+        try {
+          const triage = await fetchIssueTriage(jiraEnv, key)
+          const owner = triage.assignedToMe ? 'asignado a ti' : triage.assignee ? `asignado a ${triage.assignee}, no a ti` : 'sin asignar en Jira'
+          const result = enqueueTask(
+            db,
+            {
+              source: 'manual',
+              sourceRef: `manual:${key}:${Date.now()}`,
+              kind: 'code',
+              title: triage.summary,
+              ticketKey: key,
+              repositoryId,
+              priority: body.urgent === true ? 1 : 0,
+              status: 'proposed',
+              phase: `Agregado a mano · ${triage.status} · ${owner}`,
+            },
+            { ignoreHistory: true },
+          )
+          if (!result.created) skipped.push(result.reason)
+        } catch (error) {
+          skipped.push(`${key}: ${error instanceof Error ? error.message : 'no se pudo leer en Jira'}`)
+        }
+      }
+      if (skipped.length === keys.length) throw new HttpError(409, skipped.join('\n'))
+      if (skipped.length) say({ role: 'agent', kind: 'handoff', body: `No agregué a por aprobar:\n${skipped.join('\n')}` })
+      return sendJson(res, 200, overview())
+    }
+
+    if (rest === 'tasks/approve' && method === 'POST') {
+      const body = await parseBody(req)
+      const ids = Array.isArray(body.ids) ? body.ids.map((id) => parseInt0(id, 'ids')) : invalid('ids')
+      if (!ids.length) invalid('ids')
+      const { approved, skipped } = approveTasks(db, ids)
+      for (const task of approved) {
+        if (!task.ticketKey) continue
+        if (ensureIntake(db, { ticketKey: task.ticketKey, summary: task.title, source: task.source, repositoryId: task.repositoryId })) {
+          await receiveAutomatically(db, jiraEnv, task.ticketKey)
+        }
+      }
+      if (skipped.length) say({ role: 'agent', kind: 'handoff', body: `No pasé a ejecución:\n${skipped.join('\n')}` })
+      if (approved.length && !runner.enabled()) {
+        say({ role: 'agent', kind: 'handoff', body: `Aprobé ${approved.map((task) => task.ticketKey ?? task.title).join(', ')}. Arrancan cuando enciendas «Ejecutar los aprobados».` })
+      }
       return sendJson(res, 200, overview())
     }
 
@@ -541,7 +583,8 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
         ticketKey: parseTicketKey(body.ticketKey),
         repositoryId: parseRepository(body.repositoryId),
         priority: Math.min(Math.max(priority, 0), 2),
-        status: 'queued',
+        status: 'proposed',
+        phase: 'Agregada a mano',
         collaborators: [],
         createdAt: nowIso(),
       }).run()
@@ -553,7 +596,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
       const body = await parseBody(req)
       if (body.action === 'set_portal') {
         const target = requireTask(Number(taskAction[1]))
-        if (target.status !== 'queued' && target.status !== 'waiting_user') throw new HttpError(409, 'Solo se cambia el portal de tareas en cola o en espera.')
+        if (!['proposed', 'queued', 'waiting_user'].includes(target.status)) throw new HttpError(409, 'Solo se cambia el portal de tareas por aprobar, en cola o en espera.')
         db.update(agentTasks).set({ repositoryId: parseRepository(body.repositoryId) }).where(eq(agentTasks.id, target.id)).run()
         return sendJson(res, 200, overview())
       }

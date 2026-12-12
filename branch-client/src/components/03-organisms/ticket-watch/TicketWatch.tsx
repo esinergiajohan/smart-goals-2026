@@ -70,7 +70,7 @@ function RankInput({ ticket, onUpdate }: { ticket: WatchedTicket; onUpdate: Tick
   )
 }
 
-const TASK_LABEL = { queued: 'En cola', running: 'Trabajando', waiting_user: 'Te necesita' } as const
+const TASK_LABEL = { proposed: 'Por aprobar', queued: 'En cola', running: 'Trabajando', waiting_user: 'Te necesita' } as const
 
 export function TicketWatch({ tickets, portals, status, onRun, onUpdate, onHandOff, onHandOffRanked }: TicketWatchProps) {
   const [confirm, setConfirm] = useState<{ ticketKey?: string; repositoryId?: number }>()

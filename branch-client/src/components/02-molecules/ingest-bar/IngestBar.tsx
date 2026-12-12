@@ -30,19 +30,19 @@ export function IngestBar({ status, onToggle, onAutorun, onRun, todero, onTodero
 
   return (
     <div className="ingest-bar">
-      <Switch checked={status.enabled} onChange={onToggle}>Vigilar Jira y Slack</Switch>
-      <Switch checked={status.autorun} onChange={onAutorun}>Ejecutar agentes</Switch>
+      <Switch checked={status.enabled} onChange={onToggle}>Vigilar Jira</Switch>
+      <Switch checked={status.autorun} onChange={onAutorun}>Ejecutar los aprobados</Switch>
       <p className="ingest-bar__text">
         Cada {status.intervalMinutes} min, {status.workingHours}
         {status.enabled && !status.withinWorkingHours && ' · fuera de horario, en pausa'}
+        {' · '}Lo nuevo y lo asignado a ti en Jira entra a «Por aprobar»; nada corre sin tu aprobación
         {status.lastRunAt && (
           <>
-            {' · '}Última revisión {ago(status.lastRunAt)}: {status.lastJiraCount ?? 0} de Jira, {status.lastSlackCount ?? 0} de Slack
-            {status.lastCostUsd !== undefined && ` · $${status.lastCostUsd.toFixed(3)} (total $${status.totalCostUsd.toFixed(2)})`}
+            {' · '}Última revisión {ago(status.lastRunAt)}: {status.lastJiraCount ?? 0} por aprobar
           </>
         )}
       </p>
-      <Button onClick={run} disabled={running}>{running ? 'Revisando…' : 'Revisar Jira y Slack ahora'}</Button>
+      <Button onClick={run} disabled={running}>{running ? 'Revisando…' : 'Revisar Jira ahora'}</Button>
       <Button variant="success" onClick={() => void onTodero()} disabled={todero.running}>
         {todero.running ? (todero.progress ?? 'Todero recorriendo…') : 'Todero: recorrer mis tickets'}
       </Button>

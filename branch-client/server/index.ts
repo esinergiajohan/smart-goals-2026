@@ -49,24 +49,8 @@ const agentRunner = createAgentRunner(db, {
 })
 agentRunner.start()
 const ingestRunner = createIngestRunner(db, {
-  slackUserId: process.env.INGEST_SLACK_USER_ID ?? 'U07LMKD8620',
-  channels: [
-    { id: 'C0BQDSXKCP6', name: 'alertas-preventivo', scope: 'all' },
-    { id: 'C02AN53RSAY', name: 'equipo-soporte', scope: 'mentions' },
-  ],
-  directMessages: [
-    { id: 'D0B37BBHKR6', name: 'Andres (Lead Dev)' },
-    { id: 'D0A8SS30LD9', name: 'Dayanna Calderón (PM)' },
-    { id: 'D08VAJTN4AY', name: 'Wilmer Soto (Developer Drupal)' },
-  ],
-  deploymentChannelsQuery: 'todos los canales cuyo nombre empieza por despliegue-',
   intervalMinutes: Number(process.env.INGEST_INTERVAL_MIN ?? 10),
   workingHours: { from: 7, to: 19, days: [1, 2, 3, 4, 5], timeZone: 'America/Bogota' },
-  lookbackMinutes: 120,
-  model: process.env.INGEST_MODEL ?? 'claude-haiku-5-5',
-  effort: process.env.INGEST_EFFORT ?? 'low',
-  claudeBin: process.env.CLAUDE_BIN ?? 'claude',
-  claudeConfigDir: process.env.BRANCH_CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR,
   jiraEnv: process.env,
 }, () => agentRunner.tick())
 ingestRunner.start()

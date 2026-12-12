@@ -44,6 +44,28 @@
     font-size: $font-size-sm;
   }
 
+  &__pick {
+    display: flex;
+    align-items: flex-start;
+    gap: $space-2;
+    min-width: 0;
+    cursor: pointer;
+
+    input {
+      margin-top: 0.2rem;
+      accent-color: $color-amber-500;
+    }
+  }
+
+  &__bulk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+    font-size: $font-size-sm;
+  }
+
   &__position {
     margin-right: $space-2;
     color: $color-amber-400;

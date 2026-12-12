@@ -51,6 +51,9 @@ Uso: bm <comando> [opciones] [--json]
                                            --reason ticket con --to CLAVE si cambiaste de ticket)
   history KEY                              Historial de estados: tiempo activo, en pausa y bloqueado, con motivo
   lessons                                  Aprendizajes de las comparaciones (cerradas primero) para estimar mejor
+  inbox                                    Tickets por aprobar (lo nuevo de Jira y lo agregado a mano)
+  propose KEY [KEY…]                       Agrega tickets a «Por aprobar» (dice a quién están asignados en Jira)
+  approve KEY|ID [KEY|ID…]                 Pasa a ejecución, en ese orden, tickets que están por aprobar
   metrics [--sync] [--detail] [--from AAAA-MM-DD --to AAAA-MM-DD]
                                            PR aprobados sin retrabajo (por defecto línea base y meta)
 
@@ -230,7 +233,51 @@ const describeRelease = (graph: ReleaseGraph) => {
   ].join('\n')
 }
 
+interface InboxTask {
+  id: number
+  status: string
+  ticketKey?: string
+  title: string
+  phase?: string
+  portal?: string
+  createdAt: string
+}
+
+const inboxOf = (overview: { tasks: InboxTask[] }) =>
+  overview.tasks.filter((task) => task.status === 'proposed').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+
+const printInbox = (overview: { tasks: InboxTask[] }) => {
+  const inbox = inboxOf(overview)
+  print(
+    inbox.map((task) => `${task.id}\t${task.ticketKey ?? '—'}\t${task.portal ?? 'sin portal'}\t${task.phase ?? ''}\t${task.title}`).join('\n') ||
+      'No hay nada por aprobar.',
+    inbox,
+  )
+}
+
 const commands: Record<string, (args: string[]) => Promise<number | void>> = {
+  async inbox() {
+    printInbox(await request<{ tasks: InboxTask[] }>('/agents'))
+  },
+
+  async propose(keys) {
+    if (!keys.length) throw new CliError('Uso: bm propose KEY [KEY…]')
+    printInbox(await request<{ tasks: InboxTask[] }>('/agents/ingest/ticket', { method: 'POST', body: { ticket: keys.join(' ') } }))
+  },
+
+  async approve(refs) {
+    if (!refs.length) throw new CliError('Uso: bm approve KEY|ID [KEY|ID…]')
+    const inbox = inboxOf(await request<{ tasks: InboxTask[] }>('/agents'))
+    const ids = refs.map((ref) => {
+      const task = /^\d+$/.test(ref) ? inbox.find((item) => item.id === Number(ref)) : inbox.find((item) => item.ticketKey === ref.toUpperCase())
+      if (!task) throw new CliError(`${ref} no está por aprobar (míralo con «bm inbox»).`)
+      return task.id
+    })
+    const overview = await request<{ tasks: InboxTask[] }>('/agents/tasks/approve', { method: 'POST', body: { ids } })
+    const passed = overview.tasks.filter((task) => ids.includes(task.id) && task.status !== 'proposed')
+    print(passed.map((task) => `${task.ticketKey ?? task.id}\t${task.status}`).join('\n') || 'No pasé nada.', passed)
+  },
+
   async health() {
     const { repositories } = await request<{ repositories: Repository[] }>('/repositories')
     print(`API activa en ${API} · ${repositories.length} repositorio(s).`, { ok: true, api: API })

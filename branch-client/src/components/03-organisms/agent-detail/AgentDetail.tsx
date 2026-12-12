@@ -7,6 +7,7 @@ import './agent-detail.scss'
 
 const JIRA_BROWSE = 'https://esinergia.atlassian.net/browse/'
 const TASK_STATUS = {
+  proposed: 'Por aprobar',
   queued: 'En cola',
   running: 'En curso',
   waiting_user: 'Esperándote',
