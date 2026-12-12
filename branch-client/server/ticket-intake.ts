@@ -194,6 +194,9 @@ const hasPublicReplyFrom = async (context: JiraContext, key: string, accountId: 
   })
 }
 
+const isCustomerRequest = async (context: JiraContext, key: string) =>
+  (await fetch(`${context.baseUrl}/rest/servicedeskapi/request/${key}`, { headers: context.headers })).ok
+
 export const applyIntake = async (db: Db, env: JiraEnv, input: ApplyInput) => {
   const context = requireContext(env)
   const key = input.ticketKey
@@ -252,8 +255,10 @@ export const applyIntake = async (db: Db, env: JiraEnv, input: ApplyInput) => {
 
   let responseUrl: string | undefined
   const isNew = STARTABLE_STATUS.test(before.status)
-  const expectReply = input.respond && isNew
+  const customerRequest = input.respond && isNew ? await isCustomerRequest(context, key) : true
+  const expectReply = input.respond && isNew && customerRequest
   if (input.respond && !isNew) lines.push(`3. Mensaje al cliente: el ticket ya está en «${before.status}», no publico la primera respuesta`)
+  else if (input.respond && !customerRequest) lines.push('3. Mensaje al cliente: no aplica, es una subtarea interna sin solicitud del cliente en el portal')
   else if (input.respond) {
     if (await hasPublicReplyFrom(context, key, me)) lines.push('3. Mensaje al cliente: ya tenía una respuesta tuya pública, no publico otra')
     else {
