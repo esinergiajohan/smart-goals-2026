@@ -107,7 +107,13 @@ export const iaFixSteps = (key: string, repoPath: string) =>
 (3) Si puede: crea la sub-issue con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <corregir la falla>" --cuerpo <archivo> --padre <issue original del ticket>, con la falla exacta, la causa verificada, la ruta y como criterio de aceptación el job en verde. Es la prioridad del ticket: no crees otras hasta que se resuelva. Deja la nota interna en Jira, corta y sin mencionar a nadie (--list antes para no duplicar): «Se creó la sub-issue #<n> para <la falla>. Bloquea el PR #<m>, así que va primero.» Termina con "cloud".
 (4) Si no puede (ruta fuera de ALLOWED, archivo que solo existe en develop o staging, o el propio workflow del CI): no crees la sub-issue, porque ia-dev la descartaría y se volvería a trabar. Elige tú la corrección técnica concreta (archivo y cambio; no un menú de opciones), deja la nota interna «El PR #<m> sigue en rojo por <falla> en <archivo>, que ia-dev no puede tocar. Se corrige aparte: <corrección>.» y termina con needs_user: en una línea, qué hay que cambiar, dónde y quién lo hace (Johan; Andrés si es el workflow del CI o staging).
 (5) Si el PR en rojo va hacia staging, es de Andrés: no hagas nada más que decirlo en summary.`
+export const cloudFailureLog = (key: string) =>
+  `Falla de la nube: cuando quede resuelta, o documentada si no se pudo resolver, sin preguntar y sin vista previa (regla «Fallas de la nube» de tu CLAUDE.md):
+(a) Nota interna en ${key} (comment --list antes; si ya hay una nota propia sobre esta falla, edítala): qué falló en la nube con su evidencia (run, PR o issue), qué se hizo aquí y en qué quedó. Sin mención y sin firma de IA. Puede ser la misma nota de los pasos anteriores si ya dice todo eso.
+(b) Registro en Tempo en ${key} desde la hora de detección del aviso hasta ahora: primero npm --prefix /Volumes/KINGSTON/7777/gitHub/jira-mvp run --silent tempo -- --mine para no cruzarte (si se cruza, corre el bloque al primer hueco libre y dilo en summary); luego npm --prefix /Volumes/KINGSTON/7777/gitHub/jira-mvp run --silent tempo -- ${key} --start <HH:MM> --time <duración> -m "<Q ; D ; R>" --attr "_TipodeActividad_=<Retrabajo / Ajustes QA si corriges lo que hizo la nube; Investigación / Spike si es diagnóstico>" --attr "_UsodeIA_=Asistido con IA" --yes. Q empieza con verbo en infinitivo y dice qué falló en la nube; exactamente dos " ; ", sin punto final y sin mencionar a una IA.
+(c) En summary, una línea con el enlace de la nota y el id del registro de Tempo.`
 const CLOUD_POLL_MS = 5 * 60_000
+const hhmm = () => new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Bogota' })
 const MAX_CLOUD_WAKEUPS = 6
 const CLOUD_TOOLS = [
   `Bash(${IA_NUBE} *)`,
@@ -120,6 +126,8 @@ const CLOUD_TOOLS = [
   'Bash(gh pr diff*)',
   'Bash(gh run list*)',
   'Bash(gh run view*)',
+  'Bash(npm --prefix /Volumes/KINGSTON/7777/gitHub/jira-mvp run --silent tempo -- --mine*)',
+  'Bash(npm --prefix /Volumes/KINGSTON/7777/gitHub/jira-mvp run --silent tempo -- * --yes)',
 ]
 
 const RESULT_SCHEMA = JSON.stringify({
@@ -262,8 +270,9 @@ Este portal trabaja por issues en la nube (ia-dev): el análisis del código, la
 4. No implementes en local: no edites archivos del repositorio, no cambies de rama, no hagas commit ni push y no uses drupal-architect ni drupal-developer para implementar.
 5. Código o dependencias: escribe el cuerpo del issue en ${outputDir}/issue.md (evidencia, causa raíz verificada, rutas exactas dentro de ALLOWED, criterios de aceptación medibles, qué no tocar; dependencias solo con composer_request.json) y créalo con ${IA_NUBE} crear ${key} -C ${repoPath} --titulo "${key} <resumen>" --cuerpo ${outputDir}/issue.md. Si el ticket ya tiene un issue con PR, todo hallazgo o corrección va en una sub-issue con --padre <n>; nunca relances un issue que ya tiene PR. Al crear el issue termina con status "cloud" y en summary el número del issue y qué pediste: Branch Manager vigila GitHub sin IA y te despierta si ia-dev se bloquea o cuando el trabajo quede en develop.
 6. Investigación sin código: no va a ia-dev. El repositorio lo analiza la nube con ${IA_NUBE} preguntar <issue o PR> -C ${repoPath} --file <pedido> --marca <MARCA>; el entorno lo revisas tú. Antes de preguntarle algo al cliente agota lo que está a nuestro alcance; al cliente solo van preguntas puntuales.
-7. Si te despiertan porque ia-dev se bloqueó: verifica con evidencia, escribe la decisión al final del cuerpo del issue (gh issue edit <n> --body-file <archivo>), quita ia-bloqueado y pon ia-dev, y termina otra vez con "cloud". Si la decisión es de Johan o del cliente, termina con needs_user.
+7. Si te despiertan porque ia-dev se bloqueó: verifica con evidencia, escribe la decisión al final del cuerpo del issue (gh issue edit <n> --body-file <archivo>), quita ia-bloqueado y pon ia-dev, y termina otra vez con "cloud". Si la decisión es de Johan o del cliente, termina con needs_user. En los dos casos: ${cloudFailureLog(key)}
 7b. Si te despiertan con IA-FIX-TRABADO: ${iaFixSteps(key, repoPath)}
+${cloudFailureLog(key)}
 8. Si te despiertan porque quedó en develop: valida en Dev solo cuando el despliegue terminó. Si hacen falta comandos en Dev (import de Site Studio, cohesion:rebuild, cim, cr), pídeselos a Johan con needs_user y la lista exacta por sitio, y valida cuando te responda. Toma la evidencia, deja la nota interna en Jira (--list antes para no duplicar) y termina con done; los PR a staging quedan para Andrés si no tenemos permisos.
 9. ${RULES}
 ${ACQUIA_NOTES}
@@ -1018,7 +1027,7 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
         wake(
           latest,
           next,
-          `ia-dev dejó ${newlyBlocked.map((item) => `#${item.issue.number}`).join(', ')} en ia-bloqueado. Último comentario de #${first.number}: ${first.lastComment ?? '(sin comentario)'}`,
+          `Detectado: ${hhmm()}. ia-dev dejó ${newlyBlocked.map((item) => `#${item.issue.number}`).join(', ')} en ia-bloqueado. Último comentario de #${first.number}: ${first.lastComment ?? '(sin comentario)'}\n${cloudFailureLog(key)}`,
           'ia-dev se bloqueó: lo retomo',
         )
         continue
@@ -1028,9 +1037,9 @@ export const createAgentRunner = (db: Db, config: AgentRunnerConfig) => {
         wake(
           latest,
           next,
-          `IA-FIX-TRABADO. ${newlyStuck
+          `IA-FIX-TRABADO. Detectado: ${hhmm()}. ${newlyStuck
             .map(({ pull }) => `PR #${pull.number} (${pull.head} → ${pull.base}) con CI en rojo${pull.failed?.length ? ` (fallan: ${pull.failed.join(', ')})` : ''}: ${pull.stuck}`)
-            .join(' | ')}.\n${iaFixSteps(key, repository.path)}`,
+            .join(' | ')}.\n${iaFixSteps(key, repository.path)}\n${cloudFailureLog(key)}`,
           'ia-fix no pudo corregir el CI: lo retomo',
         )
         continue

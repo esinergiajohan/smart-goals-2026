@@ -154,6 +154,12 @@ check(
   argv().includes('--resume') && ['ALLOWED', '--padre', 'no crees la sub-issue', 'needs_user'].every((text) => argAfter('-p').includes(text)),
   argAfter('-p').slice(0, 300),
 )
+check(
+  '5b el aviso pide nota y registro en Tempo con la hora de detección',
+  /Detectado: \d{2}:\d{2}/.test(argAfter('-p')) && ['Falla de la nube', 'tempo -- --mine', '_UsodeIA_=Asistido con IA', '--yes'].every((text) => argAfter('-p').includes(text)),
+  argAfter('-p').slice(0, 300),
+)
+check('5b puede registrar en Tempo', argv().some((arg) => arg.includes('run --silent tempo -- * --yes')) && argv().some((arg) => arg.includes('run --silent tempo -- --mine')))
 await runner.maintain()
 check('5b el mismo motivo no lo despierta dos veces', task().status === 'waiting_cloud', task().status)
 
