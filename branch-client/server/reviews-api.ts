@@ -27,6 +27,54 @@ const parseKey = (value: unknown) => {
 }
 
 
+export const requestReview = async (db: Db, runner: ReviewRunner, key: string) => {
+  const ticket = db.select().from(tickets).where(eq(tickets.key, key)).get()
+  if (!ticket) throw new HttpError(404, `La card ${key} no existe.`)
+  if (!ticket.repositoryId) throw new HttpError(400, 'Asigna un repositorio a la card antes de revisar.')
+  const repository = db.select().from(repositories).where(eq(repositories.id, ticket.repositoryId)).get()
+  if (!repository) throw new HttpError(400, 'El repositorio asignado ya no existe.')
+
+  const running = db
+    .select()
+    .from(reviews)
+    .where(eq(reviews.ticketKey, key))
+    .all()
+    .some((review) => review.status === 'queued' || review.status === 'running')
+  if (running) throw new HttpError(409, `Ya hay una revisión en curso para ${key}.`)
+
+  const target = reviewTarget(
+    { ...ticket.branches, work: ticket.branches?.work?.trim() || `feature/${key}` },
+    repository.productionBranch,
+  )
+  const branch = await parseBranchName(repository.path, target.branch, 'test')
+  const base = await parseBranchName(repository.path, target.base, 'base de la -test')
+  if (!(await existingRefs(repository.path, branch)).length) {
+    throw new HttpError(
+      400,
+      `No existe la rama «${branch}». Créala con el flujo validar-despliegue (cherry-pick de los commits de la rama de trabajo sobre origin/${base}) y vuelve a revisar.`,
+    )
+  }
+  const mergedInto = await findMergedBase(repository.path, await resolveRef(repository.path, branch), base)
+  if (mergedInto) {
+    throw new HttpError(409, `La rama «${branch}» ya está mergeada en ${mergedInto}: no hay nada que revisar.`)
+  }
+  const row = db
+    .insert(reviews)
+    .values({
+      ticketKey: key,
+      repositoryId: repository.id,
+      role: 'test',
+      branch,
+      base,
+      status: 'queued',
+      createdAt: new Date().toISOString(),
+    })
+    .returning()
+    .get()
+  runner.enqueue(row.id)
+  return row
+}
+
 export const REVIEWS_ROUTE = '/api/reviews'
 
 export const createReviewsHandler =
@@ -44,50 +92,7 @@ export const createReviewsHandler =
         throw new HttpError(400, 'pr-review solo se corre sobre la rama -test, no sobre -dev ni -stg.')
       }
 
-      const ticket = db.select().from(tickets).where(eq(tickets.key, key)).get()
-      if (!ticket) throw new HttpError(404, `La card ${key} no existe.`)
-      if (!ticket.repositoryId) throw new HttpError(400, 'Asigna un repositorio a la card antes de revisar.')
-      const repository = db.select().from(repositories).where(eq(repositories.id, ticket.repositoryId)).get()
-      if (!repository) throw new HttpError(400, 'El repositorio asignado ya no existe.')
-
-      const running = db
-        .select()
-        .from(reviews)
-        .where(eq(reviews.ticketKey, key))
-        .all()
-        .some((review) => review.status === 'queued' || review.status === 'running')
-      if (running) throw new HttpError(409, `Ya hay una revisión en curso para ${key}.`)
-
-      const target = reviewTarget(
-        { ...ticket.branches, work: ticket.branches?.work?.trim() || `feature/${key}` },
-        repository.productionBranch,
-      )
-      const branch = await parseBranchName(repository.path, target.branch, 'test')
-      const base = await parseBranchName(repository.path, target.base, 'base de la -test')
-      if (!(await existingRefs(repository.path, branch)).length) {
-        throw new HttpError(
-          400,
-          `No existe la rama «${branch}». Créala con el flujo validar-despliegue (cherry-pick de los commits de la rama de trabajo sobre origin/${base}) y vuelve a revisar.`,
-        )
-      }
-      const mergedInto = await findMergedBase(repository.path, await resolveRef(repository.path, branch), base)
-      if (mergedInto) {
-        throw new HttpError(409, `La rama «${branch}» ya está mergeada en ${mergedInto}: no hay nada que revisar.`)
-      }
-      const row = db
-        .insert(reviews)
-        .values({
-          ticketKey: key,
-          repositoryId: repository.id,
-          role: 'test',
-          branch,
-          base,
-          status: 'queued',
-          createdAt: new Date().toISOString(),
-        })
-        .returning()
-        .get()
-      runner.enqueue(row.id)
+      const row = await requestReview(db, runner, key)
       return sendJson(res, 200, { review: toReview(row) })
     }
 

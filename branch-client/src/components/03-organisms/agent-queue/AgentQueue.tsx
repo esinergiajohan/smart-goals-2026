@@ -3,6 +3,7 @@ import type { AgentsOverview } from '../../../types/agents.ts'
 import { Button } from '../../01-atoms/button/Button.tsx'
 import { Input } from '../../01-atoms/input/Input.tsx'
 import { Switch } from '../../01-atoms/switch/Switch.tsx'
+import { DeliveryPanel } from '../delivery-panel/DeliveryPanel.tsx'
 import './agent-queue.scss'
 
 const PRIORITY = ['Normal', 'Alta', 'SLA'] as const
@@ -12,9 +13,11 @@ interface AgentQueueProps {
   onAdd: (task: { title: string; ticketKey?: string; repositoryId?: number; priority: number }) => Promise<boolean>
   onAction: (taskId: number, action: 'resume') => void
   onHold: (repositoryId: number, held: boolean) => void
+  onDeliver: (taskId: number, step: 'plan' | 'promote') => void
+  onConfirmDelivery: (taskId: number, hash: string, message: string) => void
 }
 
-export function AgentQueue({ overview, onAdd, onAction, onHold }: AgentQueueProps) {
+export function AgentQueue({ overview, onAdd, onAction, onHold, onDeliver, onConfirmDelivery }: AgentQueueProps) {
   const [title, setTitle] = useState('')
   const [ticketKey, setTicketKey] = useState('')
   const [repositoryId, setRepositoryId] = useState('')
@@ -53,6 +56,14 @@ export function AgentQueue({ overview, onAdd, onAction, onHold }: AgentQueueProp
                   {task.branch && ` · ${task.branch}`}
                   {task.error && ` · ${task.error}`}
                 </p>
+                {task.status === 'done' && task.ticketKey && task.repositoryId && (
+                  <DeliveryPanel
+                    delivery={overview.deliveries.find((delivery) => delivery.taskId === task.id)}
+                    onPlan={() => onDeliver(task.id, 'plan')}
+                    onConfirm={(hash, message) => onConfirmDelivery(task.id, hash, message)}
+                    onPromote={() => onDeliver(task.id, 'promote')}
+                  />
+                )}
               </div>
               {task.status === 'failed' && (
                 <div className="agent-queue__actions">

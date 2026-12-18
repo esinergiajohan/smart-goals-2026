@@ -3,9 +3,10 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createAgentRunner } from './agent-runner.ts'
+import { createAgentRunner, isCloudPortal } from './agent-runner.ts'
 import { AGENTS_ROUTE, createAgentsHandler } from './agents-api.ts'
 import { CARDS_ROUTE, createCardsHandler } from './cards-api.ts'
+import { createDelivery } from './delivery.ts'
 import { createToderoRunner } from './todero-runner.ts'
 import { createIngestRunner } from './ingest-runner.ts'
 import { openDatabase } from './db/client.ts'
@@ -23,7 +24,7 @@ import {
 } from './pull-requests-api.ts'
 import { createRepositoriesHandler, REPOSITORIES_ROUTE } from './repositories-api.ts'
 import { createReviewRunner } from './review-runner.ts'
-import { createReviewsHandler, REVIEWS_ROUTE } from './reviews-api.ts'
+import { createReviewsHandler, requestReview, REVIEWS_ROUTE } from './reviews-api.ts'
 
 const ROOT_DIR = fileURLToPath(new URL('../../', import.meta.url))
 const DEFAULT_KIT_HOME = fileURLToPath(new URL('../../../pr-review', import.meta.url))
@@ -61,8 +62,6 @@ const toderoRunner = createToderoRunner(db, {
   effort: process.env.TODERO_EFFORT ?? 'low',
   jiraEnv: process.env,
 })
-const agentsHandler = createAgentsHandler(db, ingestRunner, agentRunner, toderoRunner, process.env)
-const repositoriesHandler = createRepositoriesHandler(db)
 const reviewConfig = {
   kitHome: process.env.PR_REVIEW_KIT_HOME ?? DEFAULT_KIT_HOME,
   reviewsDir: process.env.BRANCH_REVIEWS_DIR ?? join(homedir(), '.branch-manager', 'reviews'),
@@ -73,12 +72,21 @@ const reviewConfig = {
   jiraEnv: process.env,
 }
 const reviewRunner = createReviewRunner(db, reviewConfig)
+const bitbucketEnvFile = process.env.BITBUCKET_ENV_FILE ?? '/Volumes/KINGSTON/7777/gitHub/bitbucket-mvp/.env'
+const delivery = createDelivery(db, {
+  runsDir: process.env.BRANCH_DELIVERY_RUNS_DIR ?? join(homedir(), '.branch-manager', 'deliveries'),
+  bitbucketEnvFile,
+  ghBin: process.env.GH_BIN,
+  isCloudPortal,
+  requestReview: async (key) => (await requestReview(db, reviewRunner, key)).id,
+})
+delivery.start()
+const agentsHandler = createAgentsHandler(db, ingestRunner, agentRunner, toderoRunner, process.env, delivery)
+const repositoriesHandler = createRepositoriesHandler(db)
 const reviewsHandler = createReviewsHandler(db, reviewRunner)
 const plansHandler = createPlansHandler(db, createPlanRunner(db, reviewConfig), process.env)
 const releasesHandlers = createReleasesHandlers(db)
-const pullRequestsHandlers = createPullRequestsHandlers(db, {
-  bitbucketEnvFile: process.env.BITBUCKET_ENV_FILE ?? '/Volumes/KINGSTON/7777/gitHub/bitbucket-mvp/.env',
-})
+const pullRequestsHandlers = createPullRequestsHandlers(db, { bitbucketEnvFile })
 
 const isLocalHost = (host: string | undefined) => {
   try {

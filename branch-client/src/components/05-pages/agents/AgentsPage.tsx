@@ -175,6 +175,8 @@ export function AgentsPage() {
                     onAdd={(input) => run(() => api.addTask(input))}
                     onAction={(id, action) => run(() => api.actOnTask(id, action))}
                     onHold={(id, held) => run(() => api.setPortalHold(id, held))}
+                    onDeliver={(id, step) => run(() => (step === 'plan' ? api.planDelivery(id) : api.promoteDelivery(id)))}
+                    onConfirmDelivery={(id, hash, message) => run(() => api.confirmDelivery(id, hash, message))}
                   />
                 )}
                 {tab === 'alerts' && (

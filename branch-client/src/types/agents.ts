@@ -1,3 +1,5 @@
+import type { Delivery } from './delivery.ts'
+
 export type AgentKind = 'lead' | 'specialist' | 'ops'
 export type AgentStatus = 'idle' | 'working' | 'waiting_user'
 export type AgentTaskSource = 'jira' | 'slack' | 'manual' | 'demo'
@@ -303,5 +305,6 @@ export interface AgentsOverview {
   templates: MessageTemplate[]
   approvals: ReleaseApproval[]
   holds: PortalHold[]
+  deliveries: Delivery[]
   portals: Array<{ id: number; name: string }>
 }

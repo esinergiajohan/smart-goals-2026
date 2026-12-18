@@ -22,6 +22,7 @@ import { HttpError, readJson, sendJson } from './http.ts'
 import { approveTasks, enqueueTask } from './agent-queue.ts'
 import { createEstimator, parseEstimateInput } from './estimator.ts'
 import type { AgentRunner } from './agent-runner.ts'
+import type { DeliveryService } from './delivery.ts'
 import { awardTaskXp } from './agent-xp.ts'
 import { fetchIssueTriage, ISSUE_KEY, type JiraEnv } from './jira-api.ts'
 import type { IngestRunner } from './ingest-runner.ts'
@@ -63,7 +64,7 @@ const parseBody = async (req: IncomingMessage) => {
 
 const nowIso = () => new Date().toISOString()
 
-export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentRunner, todero: ToderoRunner, jiraEnv: JiraEnv) => {
+export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentRunner, todero: ToderoRunner, jiraEnv: JiraEnv, delivery?: DeliveryService) => {
   seedAgentDefaults(db)
   seedPortalConfigs(db)
   const estimator = createEstimator(db, jiraEnv, {
@@ -264,6 +265,7 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
       templates,
       approvals,
       holds,
+      deliveries: delivery?.list() ?? [],
       portals: [...names].map(([id, name]) => ({ id, name })),
     }
   }
@@ -596,6 +598,17 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
         collaborators: [],
         createdAt: nowIso(),
       }).run()
+      return sendJson(res, 200, overview())
+    }
+
+    const deliveryAction = rest.match(/^tasks\/(\d+)\/delivery\/(plan|confirm|promote)$/)
+    if (deliveryAction && method === 'POST') {
+      if (!delivery) throw new HttpError(501, 'La entrega no está configurada en este servidor.')
+      const taskId = requireTask(Number(deliveryAction[1])).id
+      const body = await parseBody(req)
+      if (deliveryAction[2] === 'plan') await delivery.plan(taskId)
+      else if (deliveryAction[2] === 'confirm') await delivery.confirm(taskId, parseText(body.hash, 'hash', 64), parseText(body.message, 'message', 2000))
+      else await delivery.promote(taskId)
       return sendJson(res, 200, overview())
     }
 

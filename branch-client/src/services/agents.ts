@@ -14,6 +14,12 @@ export const addTask = (task: { title: string; ticketKey?: string; repositoryId?
 export const actOnTask = (id: number, action: 'cancel' | 'take' | 'complete' | 'resume' | 'unapprove' | 'refresh') =>
   send(`/tasks/${id}`, 'PATCH', { action })
 
+export const planDelivery = (id: number) => send(`/tasks/${id}/delivery/plan`, 'POST')
+
+export const confirmDelivery = (id: number, hash: string, message: string) => send(`/tasks/${id}/delivery/confirm`, 'POST', { hash, message })
+
+export const promoteDelivery = (id: number) => send(`/tasks/${id}/delivery/promote`, 'POST')
+
 export const sendMessage = (body: string, taskId?: number) => send('/messages', 'POST', { body, taskId })
 
 export const markMessagesRead = () => send('/messages/read', 'POST')

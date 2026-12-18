@@ -48,7 +48,7 @@ export const bitbucketRepository = (remoteUrl: string) => {
   return match ? { workspace: match[1], slug: match[2] } : null
 }
 
-const readCredentials = (envFile: string) => {
+export const readCredentials = (envFile: string) => {
   if (!existsSync(envFile)) throw new Error(`No existe el archivo de credenciales de Bitbucket: ${envFile}`)
   const values = Object.fromEntries(
     readFileSync(envFile, 'utf8')

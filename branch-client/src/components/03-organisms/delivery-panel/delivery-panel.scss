@@ -1,0 +1,56 @@
+@use '../../00-base' as *;
+
+.delivery-panel {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  margin-top: $space-2;
+  font-size: $font-size-xs;
+
+  &__stage {
+    font-weight: $font-weight-semibold;
+  }
+
+  &__note {
+    white-space: pre-line;
+  }
+
+  &__meta,
+  &__label {
+    color: $color-text-subtle;
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    margin: 0;
+    padding-left: $space-4;
+    overflow-wrap: anywhere;
+  }
+
+  &__problem {
+    color: $color-danger;
+  }
+
+  &__warning {
+    color: $color-amber-300;
+  }
+
+  &__commands {
+    margin: 0;
+    padding: $space-2;
+    border: 1px solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-bg;
+    font-family: $font-family-mono;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-1;
+  }
+}
