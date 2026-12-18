@@ -1,8 +1,10 @@
 import { type ReactNode, useState } from 'react'
 import type { Agent, AgentsOverview, AgentTask, QueueBlock } from '../../../types/agents.ts'
+import type { RepositoryDraft } from '../../../services/repositories.ts'
 import { classNames } from '../../../utils/classNames.ts'
 import { Button } from '../../01-atoms/button/Button.tsx'
 import { Input } from '../../01-atoms/input/Input.tsx'
+import { RepositoryForm } from '../../02-molecules/repository-form/RepositoryForm.tsx'
 import './work-board.scss'
 
 type Action = 'cancel' | 'take' | 'unapprove' | 'complete' | 'refresh'
@@ -13,6 +15,7 @@ interface WorkBoardProps {
   onApprove: (taskIds: number[]) => Promise<boolean>
   onAction: (taskId: number, action: Action) => void
   onPortal: (taskId: number, repositoryId: number) => void
+  onAddPortal: (taskId: number, draft: RepositoryDraft) => Promise<boolean>
   onPaste: (tickets: string) => Promise<boolean>
   onSelectAgent: (agentId: number) => void
   leading?: ReactNode
@@ -26,10 +29,13 @@ const waitText = (block?: QueueBlock) => {
   return 'Espera: todos los orquestadores están ocupados'
 }
 
+const ADD_PORTAL = 'add'
+
 const byCreated = (a: AgentTask, b: AgentTask) => a.createdAt.localeCompare(b.createdAt)
 
-export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal, onPaste, onSelectAgent, leading }: WorkBoardProps) {
+export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal, onAddPortal, onPaste, onSelectAgent, leading }: WorkBoardProps) {
   const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [addingFor, setAddingFor] = useState<number>()
   const [pasted, setPasted] = useState('')
   const tasks = overview.tasks
   const proposed = tasks.filter((task) => task.status === 'proposed').sort(byCreated)
@@ -58,10 +64,29 @@ export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal,
 
   const portalPicker = (task: AgentTask) =>
     task.portal ?? (
-      <select className="work-board__portal" aria-label={`Portal de ${task.ticketKey ?? task.title}`} value="" onChange={(event) => onPortal(task.id, Number(event.target.value))}>
+      <select
+        className="work-board__portal"
+        aria-label={`Portal de ${task.ticketKey ?? task.title}`}
+        value={addingFor === task.id ? ADD_PORTAL : ''}
+        onChange={(event) => {
+          if (event.target.value === ADD_PORTAL) setAddingFor(task.id)
+          else if (event.target.value) onPortal(task.id, Number(event.target.value))
+        }}
+      >
         <option value="">Asignar portal…</option>
         {overview.portals.map((portal) => <option key={portal.id} value={portal.id}>{portal.name}</option>)}
+        <option value={ADD_PORTAL}>+ Agregar repositorio…</option>
       </select>
+    )
+
+  const portalForm = (task: AgentTask) =>
+    !task.portal && addingFor === task.id && (
+      <RepositoryForm
+        onSubmit={async (draft) => {
+          if (await onAddPortal(task.id, draft)) setAddingFor(undefined)
+        }}
+        onCancel={() => setAddingFor(undefined)}
+      />
     )
 
   const heading = (task: AgentTask) => (
@@ -103,6 +128,7 @@ export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal,
                   {heading(task)}
                 </label>
                 <p className="work-board__meta">{task.phase ?? 'Por aprobar'} · {portalPicker(task)}</p>
+                {portalForm(task)}
                 <div className="work-board__actions">
                   <Button variant="success" onClick={() => void approve([task.id])}>Pasar</Button>
                   <Button variant="ghost" onClick={() => onAction(task.id, 'take')}>Lo tomo yo</Button>
@@ -124,6 +150,7 @@ export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal,
               <li key={task.id} className="work-board__card">
                 {heading(task)}
                 <p className="work-board__meta">#{task.position} · {portalPicker(task)} · {waitText(task.blockedBy)}</p>
+                {portalForm(task)}
                 <div className="work-board__actions">
                   <Button variant="ghost" onClick={() => onAction(task.id, 'unapprove')}>Devolver</Button>
                   <Button variant="ghost" onClick={() => onAction(task.id, 'cancel')}>Cancelar</Button>

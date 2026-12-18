@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useAgents } from '../../../hooks/useAgents.ts'
 import { usePendingAlerts } from '../../../hooks/usePendingAlerts.ts'
+import { createRepository } from '../../../services/repositories.ts'
 import type { AgentMessage } from '../../../types/agents.ts'
 import { formatTokens } from '../../../utils/agents.ts'
 import { classNames } from '../../../utils/classNames.ts'
@@ -110,6 +111,10 @@ export function AgentsPage() {
             onApprove={(ids) => run(() => api.approveTasks(ids))}
             onAction={(id, action) => run(() => api.actOnTask(id, action))}
             onPortal={(id, repositoryId) => run(() => api.setTaskPortal(id, repositoryId))}
+            onAddPortal={async (id, draft) => {
+              const repository = await createRepository(draft)
+              return run(() => api.setTaskPortal(id, repository.id))
+            }}
             onPaste={(tickets) => run(() => api.addTicketByLink(tickets))}
             onSelectAgent={setSelectedId}
             leading={
