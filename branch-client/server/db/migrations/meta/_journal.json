@@ -148,6 +148,20 @@
       "when": 1797555612887,
       "tag": "0020_watch_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797560489836,
+      "tag": "0021_watch_issue_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797561238838,
+      "tag": "0022_watch_parent_issue_type",
+      "breakpoints": true
     }
   ]
 }

@@ -140,6 +140,8 @@ export interface WatchedTicket {
   summary: string
   status: string
   projectKey: string
+  issueTypeId?: string
+  parentIssueTypeId?: string
   state: WatchState
   reason: string
   blockers: string[]

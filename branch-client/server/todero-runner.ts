@@ -291,6 +291,8 @@ export const createToderoRunner = (db: Db, config: ToderoConfig, onChange: () =>
           summary: issue.summary,
           status: issue.status,
           projectKey: issue.projectKey,
+          issueTypeId: issue.issueTypeId,
+          parentIssueTypeId: issue.parentIssueTypeId,
           state: classification.state,
           reason: classification.reason,
           blockers: classification.blockers,

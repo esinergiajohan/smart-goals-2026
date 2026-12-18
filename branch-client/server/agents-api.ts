@@ -233,12 +233,14 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
           .from(ticketWatch)
           .all()
           .filter((row) => !isClosedStatus(row.status))
-          .map(({ slaText, application, slaRemainingMs, auditState, auditDate, ...row }) => {
+          .map(({ issueTypeId, parentIssueTypeId, slaText, application, slaRemainingMs, auditState, auditDate, ...row }) => {
             const pref = prefs.get(row.ticketKey)
             const open = decorated.find((task) => task.ticketKey === row.ticketKey && ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud'].includes(task.status))
             const suggested = cards.get(row.ticketKey) ?? (application ? byApplication.get(application) : undefined)
             return {
               ...row,
+              ...(issueTypeId && { issueTypeId }),
+              ...(parentIssueTypeId && { parentIssueTypeId }),
               ...(slaText && { slaText }),
               ...(slaRemainingMs != null && { slaRemainingMs }),
               ...(auditState && { auditState }),

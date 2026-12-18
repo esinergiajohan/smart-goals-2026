@@ -234,6 +234,8 @@ export const ticketWatch = sqliteTable('ticket_watch', {
   summary: text('summary').notNull(),
   status: text('status').notNull(),
   projectKey: text('project_key').notNull(),
+  issueTypeId: text('issue_type_id'),
+  parentIssueTypeId: text('parent_issue_type_id'),
   state: text('state').$type<WatchState>().notNull(),
   reason: text('reason').notNull(),
   blockers: text('blockers', { mode: 'json' }).$type<string[]>().notNull(),

@@ -1,0 +1,1 @@
+ALTER TABLE `ticket_watch` ADD `parent_issue_type_id` text;

@@ -5,6 +5,8 @@ import { truncate } from '../../../utils/truncate.ts'
 import { Button } from '../../01-atoms/button/Button.tsx'
 import { Icon } from '../../01-atoms/icon/Icon.tsx'
 import { ConfirmDialog } from '../../02-molecules/confirm-dialog/ConfirmDialog.tsx'
+import jiraBug from './jira-bug.svg'
+import jiraTask from './jira-task.svg'
 import './ticket-watch.scss'
 
 const JIRA_BROWSE = 'https://esinergia.atlassian.net/browse/'
@@ -64,6 +66,13 @@ const AUDIT_DRAWERS: Array<{ state: AuditState; title: string; short: string }> 
 
 const OPEN_STATUS = /^(abierto|en curso|reabierto)$/i
 const DRAWER_KEY = 'agents.drawer'
+
+// IDs de issuetype en el Jira de Esinergia.
+const PSE_TYPES = [
+  { id: '10101', name: 'Tarea', icon: jiraTask },
+  { id: '10105', name: 'Error', icon: jiraBug },
+] as const
+type PseType = (typeof PSE_TYPES)[number]
 
 const slaLeft = (ticket: WatchedTicket) => {
   if (ticket.projectKey !== 'PSE') return null
@@ -218,12 +227,19 @@ interface Drawer {
 
 export function TicketDrawers({ tickets, portals, alerts, onUpdate, onHandOff }: Omit<WatchActions, 'onHandOffRanked'> & { tickets: WatchedTicket[] }) {
   const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(DRAWER_KEY))
+  const [pseFilters, setPseFilters] = useState<Record<string, PseType | undefined>>({})
   const [request, setRequest] = useState<HandOffRequest>()
   const rail = useRef<HTMLDivElement>(null)
+  const setFilter = (id: string, type?: PseType) => {
+    setPseFilters((filters) => ({ ...filters, [id]: type }))
+  }
   const select = (id: string | null) => {
     setOpenId(id)
     if (id) localStorage.setItem(DRAWER_KEY, id)
-    else localStorage.removeItem(DRAWER_KEY)
+    else {
+      localStorage.removeItem(DRAWER_KEY)
+      if (openId) setFilter(openId)
+    }
   }
   const live = tickets.filter((ticket) => !ticket.dismissed)
   const allDrawers: Drawer[] = [
@@ -258,8 +274,18 @@ export function TicketDrawers({ tickets, portals, alerts, onUpdate, onHandOff }:
       tickets: tickets.filter((ticket) => ticket.dismissed),
     },
   ]
-  const drawers = allDrawers.filter((drawer) => drawer.tickets.length > 0)
+  const drawers = allDrawers
+    .filter((drawer) => drawer.tickets.length > 0)
+    .map((drawer) => {
+      const filter = pseFilters[drawer.id]
+      if (!filter) return drawer
+      const matches = drawer.tickets.filter(
+        (ticket) => ticket.projectKey === 'PSE' && (ticket.parentIssueTypeId ?? ticket.issueTypeId) === filter.id,
+      )
+      return { ...drawer, tickets: matches }
+    })
   const active = drawers.find((drawer) => drawer.id === openId)
+  const pseType = active && pseFilters[active.id]
   const shown = active && (active.id === 'open' ? active.tickets : [...active.tickets].sort((a, b) => Number(alerts.has(b.ticketKey)) - Number(alerts.has(a.ticketKey))))
 
   if (!drawers.length) return null
@@ -292,6 +318,7 @@ export function TicketDrawers({ tickets, portals, alerts, onUpdate, onHandOff }:
       </div>
       {active && (
         <section
+          key={active.id}
           id="ticket-drawer-panel"
           aria-labelledby={`ticket-tab-${active.id}`}
           className={`ticket-watch__dismissed-panel${active.variant ? ` ticket-watch__dismissed-panel--${active.variant}` : ''}`}
@@ -301,8 +328,27 @@ export function TicketDrawers({ tickets, portals, alerts, onUpdate, onHandOff }:
             rail.current?.querySelector<HTMLButtonElement>(`#ticket-tab-${active.id}`)?.focus()
           }}
         >
-          <h3>{active.title} <span>{active.tickets.length}</span></h3>
+          <div className="ticket-watch__drawer-head">
+            <h3>{active.title}&nbsp;<span aria-live="polite">{active.tickets.length}</span></h3>
+            <div className="ticket-watch__filters" role="group" aria-label="Filtrar PSE por tipo de Jira">
+              {PSE_TYPES.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  aria-label={`PSE de tipo ${type.name}`}
+                  aria-pressed={pseType === type}
+                  title={pseType === type ? 'Quitar filtro y ver todos' : `Mostrar PSE de tipo ${type.name} y sus subtareas`}
+                  onClick={() => setFilter(active.id, pseType === type ? undefined : type)}
+                >
+                  <img src={type.icon} alt="" width="16" height="16" />
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="ticket-watch__hint">{active.hint}</p>
+          {pseType && active.tickets.length === 0 && (
+            <p className="ticket-watch__hint">No hay PSE de tipo «{pseType.name}» en esta pestaña. Pulsa de nuevo el icono para ver todos.</p>
+          )}
           <ul className="ticket-watch__mini-list">
             {shown?.map((ticket) => (
               <MiniTicket key={ticket.ticketKey} ticket={ticket} portals={portals} onUpdate={onUpdate} onHandOff={setRequest} detail={active.detail?.(ticket)} alert={alerts.get(ticket.ticketKey)} />

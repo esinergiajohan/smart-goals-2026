@@ -16,6 +16,8 @@ interface JiraIssue {
     updated: string
     status?: { name: string; statusCategory?: { key: string } }
     project?: { key: string; name: string }
+    issuetype?: { id: string; subtask?: boolean }
+    parent?: { fields?: { issuetype?: { id: string } } }
   }
 }
 
@@ -467,7 +469,7 @@ export const fetchOpenAssignedIssues = async (env: JiraEnv) => {
     headers: { ...context.headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       jql: 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC',
-      fields: ['summary', 'status', 'project', 'updated', 'customfield_10484'],
+      fields: ['summary', 'status', 'project', 'issuetype', 'parent', 'updated', 'customfield_10484'],
       maxResults: 100,
     }),
   })
@@ -478,6 +480,8 @@ export const fetchOpenAssignedIssues = async (env: JiraEnv) => {
     summary: fields.summary,
     status: fields.status?.name ?? '',
     projectKey: fields.project?.key ?? key.split('-')[0],
+    issueTypeId: fields.issuetype?.id ?? null,
+    parentIssueTypeId: fields.issuetype?.subtask ? fields.parent?.fields?.issuetype?.id ?? null : null,
     updated: fields.updated,
     application: fields.customfield_10484?.value ?? null,
   }))

@@ -221,8 +221,6 @@
     min-width: 0;
 
     @media (width > 68rem) {
-      position: sticky;
-      top: $space-6;
       align-items: flex-start;
       max-height: calc(100dvh - 2 * #{$space-6});
     }
@@ -324,12 +322,58 @@
     }
   }
 
+  &__drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+
+    h3 {
+      text-wrap: balance;
+    }
+  }
+
+  &__filters {
+    display: flex;
+    flex: none;
+    gap: $space-1;
+
+    button {
+      display: grid;
+      place-items: center;
+      width: 1.875rem;
+      height: 1.875rem;
+      padding: 0;
+      border: 1px solid $color-border-strong;
+      border-radius: $radius-sm;
+      background: $color-bg;
+      cursor: pointer;
+
+      &:hover {
+        border-color: $color-text-subtle;
+        background: $color-surface-raised;
+      }
+
+      &[aria-pressed='true'] {
+        border-color: #6ffaff;
+        background: #073646;
+        box-shadow: 0 0 0.55rem #00e5ffb3, inset 0 0 0.35rem #00e5ff66;
+      }
+
+      &:focus-visible {
+        @include focus-ring;
+      }
+    }
+  }
+
   &__dismissed-panel {
     display: flex;
     flex-direction: column;
     gap: $space-3;
     min-width: 0;
     max-height: calc(100dvh - 2 * #{$space-6});
+    overflow-y: auto;
+    scrollbar-width: thin;
     padding: $space-3;
     border: 1px solid $color-border-strong;
     border-radius: $radius-md;
@@ -372,10 +416,9 @@
 
     ul {
       display: grid;
+      flex: none;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
       gap: $space-2;
-      overflow-y: auto;
-      scrollbar-width: thin;
       margin: 0;
       padding: 0;
       list-style: none;
