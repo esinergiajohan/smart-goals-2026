@@ -19,6 +19,8 @@ export interface RemotePullRequest {
   reviewerCommits: number
 }
 
+export class RateLimitError extends Error {}
+
 export const AUTHOR_PATTERN = new RegExp(process.env.BRANCH_AUTHOR_PATTERN ?? 'johan|riascos', 'i')
 
 export interface PullRequestQuery {
@@ -27,6 +29,7 @@ export interface PullRequestQuery {
   authorId?: string
   createdFrom?: string
   createdTo?: string
+  waitForQuota?: boolean
 }
 
 export interface GitProvider {

@@ -7,13 +7,14 @@ import { pullRequests, repositories, tickets } from './db/schema.ts'
 import { HttpError, readJson, sendJson } from './http.ts'
 import { ISSUE_KEY } from './jira-api.ts'
 import { providerFor, type ProviderSettings } from './providers/index.ts'
-import type { GitProvider, RemotePullRequest } from './providers/types.ts'
+import { type GitProvider, RateLimitError, type RemotePullRequest } from './providers/types.ts'
 
 type PullRequestRow = typeof pullRequests.$inferSelect
 type RepositoryRow = typeof repositories.$inferSelect
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const ZONE_OFFSET = '-05:00'
+const CARD_SYNC_TTL_MS = 10 * 60_000
 
 const toPullRequest = (row: PullRequestRow): PullRequest => ({
   id: row.id,
@@ -59,6 +60,7 @@ export const METRICS_ROUTE = '/api/metrics'
 
 export const createPullRequestsHandlers = (db: Db, settings: ProviderSettings) => {
   const userIds = new Map<number, string>()
+  const cardSyncedAt = new Map<string, number>()
 
   const currentUser = async (repository: RepositoryRow, gitProvider: GitProvider) => {
     if (!userIds.has(repository.id)) userIds.set(repository.id, await gitProvider.currentUserId())
@@ -133,10 +135,17 @@ export const createPullRequestsHandlers = (db: Db, settings: ProviderSettings) =
     if (body?.ticketKey !== undefined) {
       const key = parseKey(body.ticketKey)
       const { repository, branches } = cardContext(key)
-      const gitProvider = await providerFor(repository.path, settings).catch(() => null)
+      const recent = Date.now() - (cardSyncedAt.get(key) ?? 0) < CARD_SYNC_TTL_MS
+      const gitProvider = recent ? null : await providerFor(repository.path, settings).catch(() => null)
       if (!gitProvider) return sendJson(res, 200, { synced: 0, provider: null, ...listForCard(key) })
-      const synced = store(repository.id, await gitProvider.pullRequests({ branches, branchContains: key }))
-      return sendJson(res, 200, { synced, provider: gitProvider.name, ...listForCard(key) })
+      try {
+        const synced = store(repository.id, await gitProvider.pullRequests({ branches, branchContains: key }))
+        cardSyncedAt.set(key, Date.now())
+        return sendJson(res, 200, { synced, provider: gitProvider.name, ...listForCard(key) })
+      } catch (error) {
+        if (!(error instanceof RateLimitError)) throw error
+        return sendJson(res, 200, { synced: 0, provider: gitProvider.name, rateLimited: true, ...listForCard(key) })
+      }
     }
 
     const from = parseDate(body?.from, 'from')
@@ -147,7 +156,7 @@ export const createPullRequestsHandlers = (db: Db, settings: ProviderSettings) =
       const gitProvider = await providerFor(repository.path, settings).catch(() => null)
       if (!gitProvider) continue
       const authorId = await currentUser(repository, gitProvider)
-      synced += store(repository.id, await gitProvider.pullRequests({ authorId, createdFrom: from, createdTo: to }))
+      synced += store(repository.id, await gitProvider.pullRequests({ authorId, createdFrom: from, createdTo: to, waitForQuota: true }))
     }
     return sendJson(res, 200, { synced })
   }

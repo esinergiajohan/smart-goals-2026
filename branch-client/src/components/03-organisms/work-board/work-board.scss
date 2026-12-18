@@ -31,15 +31,19 @@
 
   &__lanes {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: $space-3;
     align-items: start;
 
-    @media (max-width: 80rem) {
+    @container (max-width: 68rem) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > :last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+      }
     }
 
-    @media (max-width: 40rem) {
+    @container (max-width: 38rem) {
       grid-template-columns: 1fr;
     }
   }
@@ -56,6 +60,14 @@
 
     &--proposed {
       border-color: $color-amber-500;
+    }
+
+    &--order {
+      border-color: $color-emerald-400;
+
+      h3 {
+        color: $color-emerald-300;
+      }
     }
   }
 

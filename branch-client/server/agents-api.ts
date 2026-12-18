@@ -27,6 +27,7 @@ import { fetchIssueTriage, ISSUE_KEY, type JiraEnv } from './jira-api.ts'
 import type { IngestRunner } from './ingest-runner.ts'
 import type { ToderoRunner } from './todero-runner.ts'
 import { applyIntake, ensureIntake, fetchConfigOptions, IntakeError, receiveAutomatically, seedPortalConfigs } from './ticket-intake.ts'
+import { isClosedStatus } from './watch-audit.ts'
 
 export const AGENTS_ROUTE = '/api/agents'
 
@@ -231,13 +232,17 @@ export const createAgentsHandler = (db: Db, ingest: IngestRunner, runner: AgentR
           .select()
           .from(ticketWatch)
           .all()
-          .map(({ slaText, application, ...row }) => {
+          .filter((row) => !isClosedStatus(row.status))
+          .map(({ slaText, application, slaRemainingMs, auditState, auditDate, ...row }) => {
             const pref = prefs.get(row.ticketKey)
             const open = decorated.find((task) => task.ticketKey === row.ticketKey && ['proposed', 'queued', 'running', 'waiting_user', 'waiting_cloud'].includes(task.status))
             const suggested = cards.get(row.ticketKey) ?? (application ? byApplication.get(application) : undefined)
             return {
               ...row,
               ...(slaText && { slaText }),
+              ...(slaRemainingMs != null && { slaRemainingMs }),
+              ...(auditState && { auditState }),
+              ...(auditDate && { auditDate }),
               ...(application && { application }),
               ...(suggested && { suggestedRepositoryId: suggested }),
               ...(open && { openTask: { status: open.status, ...(open.agentId && { agent: agentList.find((agent) => agent.id === open.agentId)?.name }) } }),

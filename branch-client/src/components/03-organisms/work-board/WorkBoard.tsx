@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { Agent, AgentsOverview, AgentTask, QueueBlock } from '../../../types/agents.ts'
 import { classNames } from '../../../utils/classNames.ts'
 import { Button } from '../../01-atoms/button/Button.tsx'
@@ -15,6 +15,7 @@ interface WorkBoardProps {
   onPortal: (taskId: number, repositoryId: number) => void
   onPaste: (tickets: string) => Promise<boolean>
   onSelectAgent: (agentId: number) => void
+  leading?: ReactNode
 }
 
 const waitText = (block?: QueueBlock) => {
@@ -27,7 +28,7 @@ const waitText = (block?: QueueBlock) => {
 
 const byCreated = (a: AgentTask, b: AgentTask) => a.createdAt.localeCompare(b.createdAt)
 
-export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal, onPaste, onSelectAgent }: WorkBoardProps) {
+export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal, onPaste, onSelectAgent, leading }: WorkBoardProps) {
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [pasted, setPasted] = useState('')
   const tasks = overview.tasks
@@ -80,6 +81,7 @@ export function WorkBoard({ overview, agentsById, onApprove, onAction, onPortal,
       </header>
 
       <div className="work-board__lanes">
+        {leading}
         <div className="work-board__lane work-board__lane--proposed">
           <div className="work-board__lane-head">
             <h3>Por aprobar <span>{proposed.length}</span></h3>

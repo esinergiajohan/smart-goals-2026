@@ -13,6 +13,8 @@ export type TemplateStage =
   | 'internal_blocked_deploy'
   | 'internal_blocked_customer'
 export type WatchState = 'working' | 'awaiting_approval' | 'approved' | 'blocked_deploy' | 'blocked_customer' | 'unclear'
+
+export type AuditState = 'awaiting_prod' | 'done_prod' | 'not_applicable' | 'blocked'
 export type IntakeStage = 'pending' | 'done' | 'dismissed'
 export type ApprovalStage = 'awaiting_client' | 'approved_for_prod' | 'blocked'
 
@@ -145,6 +147,9 @@ export interface WatchedTicket {
   source: string
   slaText?: string
   slaBreached: boolean
+  slaRemainingMs?: number
+  auditState?: AuditState
+  auditDate?: string
   jiraUpdated: string
   classifiedAt: string
   application?: string

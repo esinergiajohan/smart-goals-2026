@@ -98,6 +98,7 @@
     background: $color-surface-raised;
     font-size: $font-size-sm;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
 
     strong {
       color: var(--agent-color);

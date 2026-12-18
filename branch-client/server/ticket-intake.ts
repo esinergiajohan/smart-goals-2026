@@ -194,6 +194,11 @@ const hasPublicReplyFrom = async (context: JiraContext, key: string, accountId: 
   })
 }
 
+const firstResponseMet = async (context: JiraContext, key: string) => {
+  const page = (await request(context, `/rest/servicedeskapi/request/${key}/sla`)) as { values?: { name?: string; completedCycles?: unknown[] }[] } | null
+  return (page?.values ?? []).some((sla) => /primera respuesta|first response/i.test(sla.name ?? '') && (sla.completedCycles?.length ?? 0) > 0)
+}
+
 const isCustomerRequest = async (context: JiraContext, key: string) =>
   (await fetch(`${context.baseUrl}/rest/servicedeskapi/request/${key}`, { headers: context.headers })).ok
 
@@ -261,6 +266,7 @@ export const applyIntake = async (db: Db, env: JiraEnv, input: ApplyInput) => {
   else if (input.respond && !customerRequest) lines.push('3. Mensaje al cliente: no aplica, es una subtarea interna sin solicitud del cliente en el portal')
   else if (input.respond) {
     if (await hasPublicReplyFrom(context, key, me)) lines.push('3. Mensaje al cliente: ya tenía una respuesta tuya pública, no publico otra')
+    else if (await firstResponseMet(context, key)) lines.push('3. Mensaje al cliente: el SLA de primera respuesta ya está cumplido, no publico otra')
     else {
       const text = input.responseText?.trim() || firstResponseText(db)
       if (!text) lines.push('3. Mensaje al cliente: FALLÓ (no hay plantilla de primera respuesta)')

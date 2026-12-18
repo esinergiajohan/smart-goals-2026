@@ -19,14 +19,9 @@ export interface PendingComment {
   url: string
 }
 
-export interface ActiveTicket {
+export interface PendingAlert {
   key: string
-  summary: string
-  status: string
-  projectKey: string
-  projectName: string
-  url: string
-  pendingComment: PendingComment | null
+  pendingComment: PendingComment
 }
 
 export type BranchRole = 'work' | 'dev' | 'stg'

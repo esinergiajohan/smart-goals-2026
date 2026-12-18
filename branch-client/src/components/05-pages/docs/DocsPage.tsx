@@ -135,7 +135,6 @@ const DASHBOARD_PARTS = [
   ['Buscador', 'Busca un ticket de Jira por clave o título y crea su card.'],
   ['Pendientes de despliegue', 'Cards de tickets en curso o que esperan llegar a producción.'],
   ['En producción', 'Cards de tickets ya desplegados.'],
-  ['Abiertos, en curso y bloqueados', 'Tus tickets asignados en Jira, con el último comentario si alguien te escribió.'],
   ['Barra de la métrica', 'Septiembre (línea base) contra octubre y noviembre, con la meta del 80 % y las aclaraciones del líder.'],
   ['Sincronizar PR', 'Trae tus PR de todos los proyectos para actualizar la barra y el informe.'],
   ['Informe', 'Los tres objetivos con gráficos, observaciones y descarga en PDF o CSV.'],

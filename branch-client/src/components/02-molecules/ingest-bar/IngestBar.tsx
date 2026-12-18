@@ -18,6 +18,9 @@ const ago = (iso: string) => {
   return minutes < 1 ? 'hace un momento' : minutes < 60 ? `hace ${minutes} min` : `hace ${Math.round(minutes / 60)} h`
 }
 
+const toderoSummary = (todero: ToderoStatus) =>
+  todero.lastRunAt ? `Todero ${ago(todero.lastRunAt)}: ${todero.lastCount ?? 0} tickets${todero.lastCostUsd !== undefined ? ` · $${todero.lastCostUsd.toFixed(3)}` : ''}` : undefined
+
 export function IngestBar({ status, onToggle, onAutorun, onRun, todero, onTodero }: IngestBarProps) {
   const [busy, setBusy] = useState(false)
   const running = busy || status.running
@@ -41,12 +44,14 @@ export function IngestBar({ status, onToggle, onAutorun, onRun, todero, onTodero
             {' · '}Última revisión {ago(status.lastRunAt)}: {status.lastJiraCount ?? 0} por aprobar
           </>
         )}
+        {!todero.running && toderoSummary(todero) && <>{' · '}{toderoSummary(todero)}</>}
       </p>
       <Button onClick={run} disabled={running}>{running ? 'Revisando…' : 'Revisar Jira ahora'}</Button>
       <Button variant="success" onClick={() => void onTodero()} disabled={todero.running}>
         {todero.running ? (todero.progress ?? 'Todero recorriendo…') : 'Todero: recorrer mis tickets'}
       </Button>
       {status.lastError && <p className="ingest-bar__error" role="alert">{status.lastError}</p>}
+      {todero.lastError && <p className="ingest-bar__error" role="alert">Todero: {todero.lastError}</p>}
     </div>
   )
 }

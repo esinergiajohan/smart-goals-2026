@@ -2,10 +2,8 @@ import { useState } from 'react'
 import { DashboardTemplate } from './components/04-templates/dashboard/DashboardTemplate.tsx'
 import { ReleaseLegend } from './components/02-molecules/release-legend/ReleaseLegend.tsx'
 import { DeliveryMetrics } from './components/03-organisms/delivery-metrics/DeliveryMetrics.tsx'
-import { ActiveTicketColumn } from './components/03-organisms/active-ticket-column/ActiveTicketColumn.tsx'
 import { TicketColumn } from './components/03-organisms/ticket-column/TicketColumn.tsx'
 import { TicketSearch } from './components/03-organisms/ticket-search/TicketSearch.tsx'
-import { useActiveTickets } from './hooks/useActiveTickets.ts'
 import { useRepositories } from './hooks/useRepositories.ts'
 import { useTicketStatuses } from './hooks/useTicketStatuses.ts'
 import { useTicketCards } from './hooks/useTicketCards.ts'
@@ -25,7 +23,6 @@ function App() {
     setRepository,
   } = useTicketCards()
   const { repositories, addRepository } = useRepositories()
-  const active = useActiveTickets()
   const statuses = useTicketStatuses([...pendingCards, ...deployedCards].map((card) => card.key))
   const [movedKey, setMovedKey] = useState<string>()
   const hasReleases = [pendingCards, deployedCards].some((cards) => groupReleases(cards).length > 0)
@@ -74,13 +71,6 @@ function App() {
         onClosureChange={setClosure}
         onRepositoryChange={setRepository}
         onAddRepository={addRepository}
-      />
-      <ActiveTicketColumn
-        title="Abiertos, en curso y bloqueados"
-        tickets={active.tickets}
-        loading={active.loading}
-        error={active.error}
-        emptyMessage="No tienes tickets abiertos, en curso ni bloqueados."
       />
     </DashboardTemplate>
   )

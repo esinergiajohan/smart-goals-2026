@@ -1,4 +1,4 @@
-import type { ActiveTicket, FeaturedComment, JiraTicket, TicketStatus } from '../types/jira.ts'
+import type { FeaturedComment, PendingAlert, JiraTicket, TicketStatus } from '../types/jira.ts'
 
 export async function searchTickets(query: string, signal?: AbortSignal): Promise<JiraTicket[]> {
   const response = await fetch(`/api/jira/search?${new URLSearchParams({ q: query })}`, { signal })
@@ -11,9 +11,9 @@ export async function searchTickets(query: string, signal?: AbortSignal): Promis
   return data.issues
 }
 
-export async function fetchActiveTickets(signal?: AbortSignal): Promise<ActiveTicket[]> {
+export async function fetchPendingAlerts(signal?: AbortSignal): Promise<PendingAlert[]> {
   const response = await fetch('/api/jira/active', { signal })
-  const data: { issues?: ActiveTicket[]; error?: string } = await response.json()
+  const data: { issues?: PendingAlert[]; error?: string } = await response.json()
 
   if (!response.ok || !data.issues) {
     throw new Error(data.error ?? `Jira respondió ${response.status}`)

@@ -12,6 +12,7 @@ import {
 } from './jira-api.ts'
 import { runProcess } from './process.ts'
 import { isNotLoggedIn, isUsageLimit, recordAuthFailure, recordUsageLimit } from './usage-limit.ts'
+import { parseAudit } from './watch-audit.ts'
 
 export interface ToderoConfig {
   claudeBin: string
@@ -279,8 +280,10 @@ export const createToderoRunner = (db: Db, config: ToderoConfig, onChange: () =>
         }
       }
 
-      const rows: WatchRow[] = gathered.map(({ issue, sla }) => {
+      const rows: WatchRow[] = gathered.map(({ issue, sla, comments }) => {
         const found = results.get(issue.key)
+        const before = previous.get(issue.key)
+        const audit = parseAudit(comments) ?? (comments.length === 0 && before?.auditState && before.auditDate ? { state: before.auditState, date: before.auditDate } : null)
         const classification: Classification = found ?? { state: 'unclear', reason: 'No pude clasificarlo; revísalo.', blockers: [], needsYou: true, source: 'llm' }
         const slaText = sla ? (sla.breached ? 'SLA de resolución vencido' : `SLA de resolución: ${sla.remaining}`) : null
         return {
@@ -295,6 +298,9 @@ export const createToderoRunner = (db: Db, config: ToderoConfig, onChange: () =>
           source: classification.source,
           slaText,
           slaBreached: sla?.breached === true,
+          slaRemainingMs: sla?.remainingMs ?? null,
+          auditState: audit?.state ?? null,
+          auditDate: audit?.date ?? null,
           application: issue.application,
           jiraUpdated: issue.updated,
           classifiedAt: nowIso,

@@ -28,8 +28,7 @@ const FEATURED_COMMENT_LENGTH = 1000
 const STATUSES_MAX_KEYS = 100
 const MAX_RESULTS = 10
 const ACTIVE_MAX_RESULTS = 100
-const ACTIVE_JQL =
-  'assignee = currentUser() AND status in ("Abierto", "Abierta", "Reabierto", "Reabierta", "En curso", "Bloqueado", "Blocked") ORDER BY updated DESC'
+const ACTIVE_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
 const OPEN_STATUS_JQL = 'status in ("Abierto", "Abierta", "Reabierto", "Reabierta")'
 const newWorkJql = (sinceMinutes: number) =>
   `assignee = currentUser() AND statusCategory != Done AND (${OPEN_STATUS_JQL} OR created >= -${sinceMinutes}m OR assignee CHANGED TO currentUser() AFTER -${sinceMinutes}m) ORDER BY created ASC`
@@ -198,26 +197,26 @@ const createSearchHandler = (env: JiraEnv) => async (req: IncomingMessage, res: 
   )
 }
 
-const createActiveHandler = (env: JiraEnv) => async (_req: IncomingMessage, res: ServerResponse) => {
-  await searchJira(
-    env,
-    res,
-    ACTIVE_JQL,
-    ['summary', 'status', 'project'],
-    ACTIVE_MAX_RESULTS,
-    async (issues, context) => {
-      const { accountId } = await jiraGet<{ accountId: string }>(context, '/rest/api/3/myself')
-      return mapLimit(issues, COMMENT_CONCURRENCY, async ({ key, fields }) => ({
-        key,
-        summary: fields.summary,
-        status: fields.status?.name ?? '',
-        projectKey: fields.project?.key ?? key.split('-')[0],
-        projectName: fields.project?.name ?? '',
-        url: `${context.baseUrl}/browse/${key}`,
-        pendingComment: await fetchPendingComment(context, key, accountId),
-      }))
-    },
-  )
+const createActiveHandler = (env: JiraEnv) => {
+  const seen = new Map<string, { updated: string; pendingComment: Awaited<ReturnType<typeof fetchPendingComment>> }>()
+  let accountId: string | undefined
+
+  return async (_req: IncomingMessage, res: ServerResponse) => {
+    await searchJira(env, res, ACTIVE_JQL, ['updated'], ACTIVE_MAX_RESULTS, async (issues, context) => {
+      accountId ??= (await jiraGet<{ accountId: string }>(context, '/rest/api/3/myself')).accountId
+      const me = accountId
+      const rows = await mapLimit(issues, COMMENT_CONCURRENCY, async ({ key, fields }) => {
+        const cached = seen.get(key)
+        if (cached && cached.updated === fields.updated) return { key, pendingComment: cached.pendingComment }
+        const pendingComment = await fetchPendingComment(context, key, me)
+        seen.set(key, { updated: fields.updated, pendingComment })
+        return { key, pendingComment }
+      })
+      const current = new Set(issues.map((issue) => issue.key))
+      for (const key of seen.keys()) if (!current.has(key)) seen.delete(key)
+      return rows.filter((row) => row.pendingComment)
+    })
+  }
 }
 
 const createStatusesHandler = (env: JiraEnv) => async (req: IncomingMessage, res: ServerResponse) => {
@@ -512,9 +511,14 @@ export const fetchSlaSummary = async (env: JiraEnv, key: string) => {
   if (!context) throw new Error(MISSING_ENV)
 
   const { values } = await jiraGet<{
-    values: Array<{ name: string; ongoingCycle?: { breached?: boolean; remainingTime?: { friendly?: string } } }>
+    values: Array<{ name: string; ongoingCycle?: { breached?: boolean; remainingTime?: { friendly?: string; millis?: number } } }>
   }>(context, `/rest/servicedeskapi/request/${key}/sla`)
   const resolution = values.find((sla) => /resoluci/i.test(sla.name) && sla.ongoingCycle)
   if (!resolution?.ongoingCycle) return null
-  return { breached: Boolean(resolution.ongoingCycle.breached), remaining: resolution.ongoingCycle.remainingTime?.friendly ?? '' }
+  const millis = resolution.ongoingCycle.remainingTime?.millis
+  return {
+    breached: Boolean(resolution.ongoingCycle.breached),
+    remaining: resolution.ongoingCycle.remainingTime?.friendly ?? '',
+    remainingMs: typeof millis === 'number' ? millis : null,
+  }
 }

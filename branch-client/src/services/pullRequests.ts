@@ -4,6 +4,7 @@ import { apiRequest } from './api.ts'
 interface CardPullRequests {
   pullRequests: PullRequest[]
   deliveries: Delivery[]
+  rateLimited?: boolean
 }
 
 export async function fetchPullRequests(ticketKey: string, signal?: AbortSignal): Promise<CardPullRequests> {

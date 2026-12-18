@@ -72,7 +72,7 @@
     padding: $space-8 $space-4;
 
     @media (min-width: $breakpoint-wide) {
-      grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.7fr);
+      grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
     }
   }
 }
